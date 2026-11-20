@@ -209,9 +209,37 @@ func (s *Source) assertion() (string, error) {
 	return t.SignedString(s.cfg.Key)
 }
 
-// Transport adds the service token to requests that carry no Authorization
-// header, so calls made for a user keep the user's token. Place it inside any
-// transport that sets the user's token, so it sees the final headers.
+// ErrSubjectWithUserToken is returned by Transport for a request that carries
+// an Authorization header and a context Subject. Accounts rejects a user token
+// that names a subject, so Transport sends nothing.
+var ErrSubjectWithUserToken = errors.New("servicetoken: request has both an Authorization header and a subject")
+
+type route int
+
+const (
+	forwardUserToken route = iota
+	rejectRequest
+	sendClientToken
+	sendClientTokenActingAs
+)
+
+type routeKey struct {
+	hasAuthorization bool
+	hasSubject       bool
+}
+
+var routes = map[routeKey]route{
+	{hasAuthorization: true, hasSubject: false}:  forwardUserToken,
+	{hasAuthorization: true, hasSubject: true}:   rejectRequest,
+	{hasAuthorization: false, hasSubject: false}: sendClientToken,
+	{hasAuthorization: false, hasSubject: true}:  sendClientTokenActingAs,
+}
+
+// Transport authenticates requests to the accounts API. A request that already
+// carries an Authorization header keeps it, so calls made for a user keep the
+// user's token. Any other request gets the client token, plus ActAsHeader when
+// the context holds a Subject (see WithSubject). Place it inside any transport
+// that sets the user's token, so it sees the final headers.
 type Transport struct {
 	Source *Source
 	// Base defaults to http.DefaultTransport.
@@ -223,17 +251,31 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	if req.Header.Get("Authorization") != "" {
-		return base.RoundTrip(req)
+	ctx := req.Context()
+	subject, hasSubject := SubjectFrom(ctx)
+	out := req.Clone(ctx)
+	out.Header.Del(ActAsHeader)
+
+	switch routes[routeKey{hasAuthorization: out.Header.Get("Authorization") != "", hasSubject: hasSubject}] {
+	case forwardUserToken:
+		return base.RoundTrip(out)
+	case rejectRequest:
+		closeBody(req)
+		return nil, ErrSubjectWithUserToken
+	case sendClientTokenActingAs:
+		out.Header.Set(ActAsHeader, subject.String())
 	}
-	tok, err := t.Source.Token(req.Context())
+	tok, err := t.Source.Token(ctx)
 	if err != nil {
-		if req.Body != nil {
-			_ = req.Body.Close()
-		}
+		closeBody(req)
 		return nil, err
 	}
-	req2 := req.Clone(req.Context())
-	req2.Header.Set("Authorization", "Bearer "+tok)
-	return base.RoundTrip(req2)
+	out.Header.Set("Authorization", "Bearer "+tok)
+	return base.RoundTrip(out)
+}
+
+func closeBody(req *http.Request) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
 }

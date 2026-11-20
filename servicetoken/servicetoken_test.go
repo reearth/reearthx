@@ -218,6 +218,76 @@ func TestSource_CachesShortLivedTokens(t *testing.T) {
 	assert.Equal(t, int32(1), idp.fetches.Load())
 }
 
+type recordingTransport struct {
+	reqs []*http.Request
+}
+
+func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.reqs = append(r.reqs, req)
+	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+}
+
+func TestTransport_Routes(t *testing.T) {
+	user, err := User("u1")
+	require.NoError(t, err)
+	integration, err := Integration("i1")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name          string
+		authorization string
+		subject       Subject
+		wantAuth      string
+		wantActAs     string
+	}{
+		{name: "user token passes through", authorization: "Bearer user-token", wantAuth: "Bearer user-token"},
+		{name: "anonymous client", wantAuth: "Bearer token-1"},
+		{name: "client acting for an integration", subject: integration, wantAuth: "Bearer token-1", wantActAs: "integration:i1"},
+		{name: "client acting for a user", subject: user, wantAuth: "Bearer token-1", wantActAs: "user:u1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newSource(t)
+			base := &recordingTransport{}
+			ctx := context.Background()
+			if !tt.subject.IsZero() {
+				ctx = WithSubject(ctx, tt.subject)
+			}
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://accounts.invalid", nil)
+			if tt.authorization != "" {
+				req.Header.Set("Authorization", tt.authorization)
+			}
+			req.Header.Set(ActAsHeader, "user:forged")
+
+			res, err := (&Transport{Source: s, Base: base}).RoundTrip(req)
+			require.NoError(t, err)
+			_ = res.Body.Close()
+
+			require.Len(t, base.reqs, 1)
+			got := base.reqs[0].Header
+			assert.Equal(t, tt.wantAuth, got.Get("Authorization"))
+			assert.Equal(t, tt.wantActAs, strings.Join(got.Values(ActAsHeader), ","), "a caller-set header never reaches the base transport")
+			assert.Equal(t, "user:forged", req.Header.Get(ActAsHeader), "the caller's request is not modified")
+		})
+	}
+}
+
+func TestTransport_RejectsUserTokenWithSubject(t *testing.T) {
+	s, idp := newSource(t)
+	base := &recordingTransport{}
+	u, err := User("u1")
+	require.NoError(t, err)
+	body := &closeTracker{Reader: strings.NewReader("{}")}
+	req, _ := http.NewRequestWithContext(WithSubject(context.Background(), u), http.MethodPost, "http://accounts.invalid", body)
+	req.Header.Set("Authorization", "Bearer user-token")
+
+	_, err = (&Transport{Source: s, Base: base}).RoundTrip(req)
+	assert.ErrorIs(t, err, ErrSubjectWithUserToken)
+	assert.Empty(t, base.reqs, "nothing is sent")
+	assert.Zero(t, idp.fetches.Load(), "no client token is fetched")
+	assert.True(t, body.closed)
+}
+
 type closeTracker struct {
 	io.Reader
 	closed bool
