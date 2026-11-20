@@ -29,10 +29,8 @@ const (
 	clientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 	assertionLifetime   = 5 * time.Minute
 	defaultRefreshEarly = time.Minute
-	// fetchTimeout bounds one token fetch, so a hung identity provider cannot
-	// hold the shared in-flight fetch forever when HTTPClient has no timeout.
-	fetchTimeout = 30 * time.Second
-	maxErrorBody = 512
+	fetchTimeout        = 30 * time.Second
+	maxErrorBody        = 512
 )
 
 type Config struct {
@@ -104,7 +102,6 @@ func defaultSigningMethod(k crypto.Signer) (jwt.SigningMethod, error) {
 	return nil, fmt.Errorf("servicetoken: no default signing method for %T", k)
 }
 
-// Token returns a cached token or fetches a new one.
 func (s *Source) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	if s.token != "" && s.now().Before(s.refreshAt) {
@@ -116,9 +113,7 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	if call == nil {
 		call = &fetchCall{done: make(chan struct{})}
 		s.inflight = call
-		// The fetch outlives the caller that started it, so a cancelled caller
-		// does not fail the others waiting on it.
-		go s.run(context.WithoutCancel(ctx), call)
+		go s.run(ctx, call)
 	}
 	s.mu.Unlock()
 
@@ -130,8 +125,8 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	}
 }
 
-func (s *Source) run(ctx context.Context, call *fetchCall) {
-	ctx, cancel := context.WithTimeout(ctx, s.fetchTimeout)
+func (s *Source) run(callerCtx context.Context, call *fetchCall) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(callerCtx), s.fetchTimeout)
 	defer cancel()
 	tok, expiresIn, err := s.fetch(ctx)
 	s.mu.Lock()

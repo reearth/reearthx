@@ -2,6 +2,7 @@ package servicetoken
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -45,11 +46,9 @@ func newSubject(k subjectKind, id string) (Subject, error) {
 	return Subject{kind: k, id: id}, nil
 }
 
-// validateSubjectID keeps the ID safe to put in a header and free of the ":"
-// that separates the kind from the ID.
 func validateSubjectID(id string) error {
 	if id == "" {
-		return fmt.Errorf("empty ID")
+		return errors.New("empty ID")
 	}
 	if len(id) > maxSubjectIDLen {
 		return fmt.Errorf("ID longer than %d bytes", maxSubjectIDLen)

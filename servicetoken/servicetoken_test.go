@@ -21,11 +21,12 @@ import (
 )
 
 type fakeIdP struct {
-	t         *testing.T
-	key       *rsa.PublicKey
-	srv       *httptest.Server
-	fetches   atomic.Int32
-	expiresIn int64
+	t             *testing.T
+	key           *rsa.PublicKey
+	srv           *httptest.Server
+	fetches       atomic.Int32
+	expiresIn     int64
+	responseDelay time.Duration
 
 	mu         sync.Mutex
 	assertions []jwt.MapClaims
@@ -44,7 +45,7 @@ func (f *fakeIdP) tokenURL() string { return f.srv.URL + "/oauth/token" }
 
 func (f *fakeIdP) serve(w http.ResponseWriter, r *http.Request) {
 	n := f.fetches.Add(1)
-	time.Sleep(20 * time.Millisecond) // widen the window for concurrent callers
+	time.Sleep(f.responseDelay)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -83,6 +84,7 @@ func newSource(t *testing.T) (*Source, *fakeIdP) {
 
 func TestSource_ConcurrentCallersShareOneFetch(t *testing.T) {
 	s, idp := newSource(t)
+	idp.responseDelay = 20 * time.Millisecond
 	var wg sync.WaitGroup
 	got := make([]string, 50)
 	for i := range got {
@@ -123,9 +125,11 @@ func TestSource_RefetchesShortlyBeforeExpiry(t *testing.T) {
 func TestSource_AssertionClaims(t *testing.T) {
 	s, idp := newSource(t)
 	before := time.Now().Add(-time.Second)
+	now := time.Now()
+	s.now = func() time.Time { return now }
 	_, err := s.Token(context.Background())
 	require.NoError(t, err)
-	s.token = "" // force a second fetch to compare jti
+	now = now.Add(2 * time.Hour)
 	_, err = s.Token(context.Background())
 	require.NoError(t, err)
 
@@ -149,10 +153,10 @@ func TestSource_AssertionClaims(t *testing.T) {
 }
 
 func TestSource_TokenEndpointError(t *testing.T) {
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	other, _ := rsa.GenerateKey(rand.Reader, 2048)
-	idp := newFakeIdP(t, &other.PublicKey) // rejects assertions signed by key
-	s, err := New(Config{TokenURL: idp.tokenURL(), ClientID: "c", Audience: "a", Key: key})
+	clientKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	wrongKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	idp := newFakeIdP(t, &wrongKey.PublicKey)
+	s, err := New(Config{TokenURL: idp.tokenURL(), ClientID: "c", Audience: "a", Key: clientKey})
 	require.NoError(t, err)
 	_, err = s.Token(context.Background())
 	assert.ErrorContains(t, err, "401")
@@ -228,7 +232,7 @@ func TestSource_WaiterHonoursItsOwnContext(t *testing.T) {
 
 func TestSource_CachesShortLivedTokens(t *testing.T) {
 	s, idp := newSource(t)
-	idp.expiresIn = 60 // equal to the default RefreshEarly
+	idp.expiresIn = int64(defaultRefreshEarly / time.Second)
 	for range 3 {
 		_, err := s.Token(context.Background())
 		require.NoError(t, err)
@@ -314,10 +318,10 @@ type closeTracker struct {
 func (c *closeTracker) Close() error { c.closed = true; return nil }
 
 func TestTransport_ClosesBodyWhenTokenFails(t *testing.T) {
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	other, _ := rsa.GenerateKey(rand.Reader, 2048)
-	idp := newFakeIdP(t, &other.PublicKey)
-	s, err := New(Config{TokenURL: idp.tokenURL(), ClientID: "c", Audience: "a", Key: key})
+	clientKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	wrongKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	idp := newFakeIdP(t, &wrongKey.PublicKey)
+	s, err := New(Config{TokenURL: idp.tokenURL(), ClientID: "c", Audience: "a", Key: clientKey})
 	require.NoError(t, err)
 
 	body := &closeTracker{Reader: strings.NewReader("{}")}
