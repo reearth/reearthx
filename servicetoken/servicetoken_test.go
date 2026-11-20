@@ -487,3 +487,65 @@ func TestTransport_ZeroValueSendsNothing(t *testing.T) {
 	assert.ErrorIs(t, err, ErrOtherOrigin)
 	assert.True(t, body.closed)
 }
+
+func TestTransport_NonCanonicalHeaderKeys(t *testing.T) {
+	user, err := User("u1")
+	require.NoError(t, err)
+
+	t.Run("a raw act-as key never reaches the base transport", func(t *testing.T) {
+		s, _ := newSource(t)
+		base := &recordingTransport{}
+		req, _ := http.NewRequest(http.MethodGet, "http://accounts.invalid", nil)
+		req.Header["x-reearth-act-as"] = []string{"user:victim"}
+		req.Header["X-REEARTH-ACT-AS"] = []string{"user:victim"}
+
+		res, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		require.Len(t, base.reqs, 1)
+		for k, v := range base.reqs[0].Header {
+			assert.False(t, strings.EqualFold(k, ActAsHeader), "header %q=%q was forwarded", k, v)
+		}
+		assert.Equal(t, "Bearer token-1", base.reqs[0].Header.Get("Authorization"))
+	})
+
+	t.Run("a raw authorization key with a subject is rejected", func(t *testing.T) {
+		s, idp := newSource(t)
+		base := &recordingTransport{}
+		req, _ := http.NewRequestWithContext(WithSubject(context.Background(), user), http.MethodGet, "http://accounts.invalid", nil)
+		req.Header["authorization"] = []string{"Bearer user-token"}
+
+		_, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+		assert.ErrorIs(t, err, ErrSubjectWithUserToken)
+		assert.Empty(t, base.reqs)
+		assert.Zero(t, idp.fetches.Load())
+	})
+
+	t.Run("a raw authorization key without a subject passes through alone", func(t *testing.T) {
+		s, idp := newSource(t)
+		base := &recordingTransport{}
+		req, _ := http.NewRequest(http.MethodGet, "http://accounts.invalid", nil)
+		req.Header["authorization"] = []string{"Bearer user-token"}
+
+		res, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		require.Len(t, base.reqs, 1)
+		assert.Equal(t, []string{"Bearer user-token"}, base.reqs[0].Header["authorization"])
+		assert.Empty(t, base.reqs[0].Header.Values("Authorization"))
+		assert.Zero(t, idp.fetches.Load())
+	})
+
+	t.Run("an empty raw authorization key is replaced by the client token", func(t *testing.T) {
+		s, _ := newSource(t)
+		base := &recordingTransport{}
+		req, _ := http.NewRequest(http.MethodGet, "http://accounts.invalid", nil)
+		req.Header["authorization"] = []string{""}
+
+		res, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		require.Len(t, base.reqs, 1)
+		assert.Equal(t, http.Header{"Authorization": {"Bearer token-1"}}, base.reqs[0].Header)
+	})
+}

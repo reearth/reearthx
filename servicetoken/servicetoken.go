@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -295,9 +296,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	subject, hasSubject := SubjectFrom(ctx)
 	out := req.Clone(ctx)
-	out.Header.Del(ActAsHeader)
+	delHeaderFold(out.Header, ActAsHeader)
 
-	switch routes[routeKey{hasAuthorization: out.Header.Get("Authorization") != "", hasSubject: hasSubject}] {
+	switch routes[routeKey{hasAuthorization: hasHeaderFold(out.Header, "Authorization"), hasSubject: hasSubject}] {
 	case forwardUserToken:
 		return t.base.RoundTrip(out)
 	case rejectRequest:
@@ -311,8 +312,28 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		closeBody(req)
 		return nil, err
 	}
+	delHeaderFold(out.Header, "Authorization")
 	out.Header.Set("Authorization", "Bearer "+tok)
 	return t.base.RoundTrip(out)
+}
+
+// A caller can set a header map key directly, bypassing canonicalization, and
+// net/http still sends it, so header names are matched without regard to case.
+func hasHeaderFold(h http.Header, name string) bool {
+	for k, vs := range h {
+		if strings.EqualFold(k, name) && slices.ContainsFunc(vs, func(v string) bool { return v != "" }) {
+			return true
+		}
+	}
+	return false
+}
+
+func delHeaderFold(h http.Header, name string) {
+	for k := range h {
+		if strings.EqualFold(k, name) {
+			delete(h, k)
+		}
+	}
 }
 
 func closeBody(req *http.Request) {
