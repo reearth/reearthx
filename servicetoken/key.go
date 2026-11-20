@@ -24,8 +24,8 @@ var keyParsers = map[string]func([]byte) (any, error){
 
 // ParsePrivateKeyPEM parses the client's signing key from PEM: PKCS#8, PKCS#1
 // RSA, or SEC1 EC. It accepts only RSA keys of at least 2048 bits and ECDSA
-// P-256 keys. The input must hold exactly one unencrypted private key block,
-// optionally after an EC PARAMETERS block, and nothing else but whitespace.
+// P-256 keys. The input must hold exactly one unencrypted private key block
+// and nothing else but EC PARAMETERS blocks and whitespace.
 // Errors never include key material.
 func ParsePrivateKeyPEM(data []byte) (crypto.Signer, error) {
 	block, err := singleKeyBlock(data)
@@ -46,8 +46,6 @@ func singleDERValue(b []byte) bool {
 	return err == nil && len(rest) == 0
 }
 
-// checkKeyPolicy accepts only RSA keys of at least minRSABits and ECDSA P-256
-// keys, as concrete types, because jwt signs only with those.
 func checkKeyPolicy(key any) (crypto.Signer, error) {
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
@@ -94,11 +92,8 @@ var (
 	pemEnd   = []byte("-----END ")
 )
 
-// strictPEMBlocks decodes data as PEM blocks separated only by whitespace.
-// pem.Decode alone skips any text it cannot decode, so a block with a broken
-// END line, or a block nested inside another, would pass unnoticed. Each
-// block is therefore cut at the first END line and must hold exactly one
-// BEGIN line.
+// pem.Decode skips any text it cannot decode, so a block with a broken END
+// line, or a block nested inside another, would pass unnoticed.
 func strictPEMBlocks(data []byte) ([]*pem.Block, error) {
 	malformed := errors.New("servicetoken: malformed PEM")
 	var blocks []*pem.Block

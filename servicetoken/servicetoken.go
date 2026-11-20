@@ -2,7 +2,8 @@
 // reearth-accounts API when no user token goes with the call, following ADR-0002
 // in the reearth-accounts repository. The client authenticates with
 // private_key_jwt (RFC 7523), fetches a token on first use and caches it in
-// memory until shortly before it expires.
+// memory until shortly before it expires, and for at most 24 hours whatever
+// expires_in says.
 package servicetoken
 
 import (
@@ -53,9 +54,7 @@ type Config struct {
 	// If set, it must be an RS method for an RSA key or ES256 for a P-256 key.
 	SigningMethod jwt.SigningMethod
 	// RefreshEarly is how long before expiry a cached token is replaced.
-	// Defaults to one minute, and is capped at half the token's lifetime. A
-	// token is treated as expiring within 24 hours even when expires_in says
-	// later.
+	// Defaults to one minute, and is capped at half the token's lifetime.
 	RefreshEarly time.Duration
 	// HTTPClient sends the token request. New uses a copy that never follows
 	// redirects, so the assertion goes only to TokenURL.
@@ -191,7 +190,7 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 		return "", 0, fmt.Errorf("servicetoken: token response: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return "", 0, tokenEndpointError(res.StatusCode, body)
+		return "", 0, redactedTokenEndpointError(res.StatusCode, body)
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`
@@ -206,10 +205,7 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 	return tr.AccessToken, time.Duration(min(tr.ExpiresIn, int64(maxTokenLifetime/time.Second))) * time.Second, nil
 }
 
-// tokenEndpointError keeps only the status and a well-formed OAuth error code:
-// the rest of the body is the endpoint's to choose, and may echo the assertion
-// or carry text that forges log lines.
-func tokenEndpointError(status int, body []byte) error {
+func redactedTokenEndpointError(status int, body []byte) error {
 	var e struct {
 		Error string `json:"error"`
 	}
