@@ -162,22 +162,90 @@ func TestSource_TokenEndpointError(t *testing.T) {
 	assert.ErrorContains(t, err, "401")
 }
 
-func TestSource_TokenEndpointErrorBodyIsCapped(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, strings.Repeat("a", 512)+"TAIL")
-	}))
-	defer srv.Close()
-	s, err := New(Config{TokenURL: srv.URL, ClientID: "c", Audience: "a", Key: key})
-	require.NoError(t, err)
+func TestSource_TokenEndpointErrorCarriesOnlyTheOAuthCode(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     func(assertion string) string
+		wantCode string
+	}{
+		{
+			name: "OAuth error with a description",
+			body: func(a string) string {
+				return `{"error":"invalid_client","error_description":"bad assertion ` + a + `\nlevel=info msg=forged"}`
+			},
+			wantCode: "invalid_client",
+		},
+		{name: "error code with a line break", body: func(string) string { return `{"error":"invalid_client\nlevel=info"}` }},
+		{name: "error code with upper case", body: func(string) string { return `{"error":"Invalid_Client"}` }},
+		{name: "error code too long", body: func(string) string { return `{"error":"` + strings.Repeat("a", 65) + `"}` }},
+		{name: "plain text echoing the assertion", body: func(a string) string { return "bad assertion: " + a + "\nlevel=info msg=forged" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			require.NoError(t, err)
+			var assertion string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				assertion = r.PostForm.Get("client_assertion")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, tt.body(assertion))
+			}))
+			defer srv.Close()
+			s, err := New(Config{TokenURL: srv.URL, ClientID: "c", Audience: "a", Key: key})
+			require.NoError(t, err)
 
-	_, err = s.Token(context.Background())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "403")
-	assert.Contains(t, err.Error(), strings.Repeat("a", 512))
-	assert.NotContains(t, err.Error(), "TAIL")
+			_, err = s.Token(context.Background())
+			require.Error(t, err)
+			msg := err.Error()
+			assert.Contains(t, msg, "401")
+			assert.NotContains(t, msg, assertion[:20])
+			assert.NotContains(t, msg, "\n")
+			assert.NotContains(t, msg, "level=info")
+			assert.NotContains(t, msg, "bad assertion")
+			if tt.wantCode != "" {
+				assert.Contains(t, msg, tt.wantCode)
+			} else {
+				assert.NotContains(t, strings.ToLower(msg), "invalid_client")
+				assert.NotContains(t, msg, "aaaa")
+			}
+		})
+	}
+}
+
+func TestSource_TokenRequestDoesNotFollowRedirects(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		client *http.Client
+	}{
+		{name: "default client"},
+		{name: "caller's client", client: &http.Client{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			require.NoError(t, err)
+			var forwarded atomic.Int32
+			other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forwarded.Add(1)
+				_, _ = io.WriteString(w, `{"access_token":"other-token","expires_in":3600}`)
+			}))
+			defer other.Close()
+			idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, other.URL+"/token", http.StatusTemporaryRedirect)
+			}))
+			defer idp.Close()
+			s, err := New(Config{TokenURL: idp.URL, ClientID: "c", Audience: "a", Key: key, HTTPClient: tt.client})
+			require.NoError(t, err)
+
+			tok, err := s.Token(context.Background())
+			assert.ErrorContains(t, err, "307")
+			assert.Empty(t, tok)
+			assert.Zero(t, forwarded.Load(), "the assertion is not sent to the redirect target")
+			if tt.client != nil {
+				assert.Nil(t, tt.client.CheckRedirect, "the caller's client is not modified")
+			}
+		})
+	}
 }
 
 func TestTransport_AddsServiceTokenOnlyWithoutUser(t *testing.T) {

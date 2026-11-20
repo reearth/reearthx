@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -31,8 +32,9 @@ const (
 	assertionLifetime   = 5 * time.Minute
 	defaultRefreshEarly = time.Minute
 	fetchTimeout        = 30 * time.Second
-	maxErrorBody        = 512
 )
+
+var oauthErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
 
 type Config struct {
 	// TokenURL is the identity provider's token endpoint, such as
@@ -49,7 +51,9 @@ type Config struct {
 	// RefreshEarly is how long before expiry a cached token is replaced.
 	// Defaults to one minute, and is capped at half the token's lifetime.
 	RefreshEarly time.Duration
-	HTTPClient   *http.Client
+	// HTTPClient sends the token request. New uses a copy that never follows
+	// redirects, so the assertion goes only to TokenURL.
+	HTTPClient *http.Client
 }
 
 // Source returns a valid access token, fetching one only when none is cached or
@@ -90,6 +94,9 @@ func New(cfg Config) (*Source, error) {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
+	client := *cfg.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	cfg.HTTPClient = &client
 	return &Source{cfg: cfg, now: time.Now, fetchTimeout: fetchTimeout}, nil
 }
 
@@ -168,7 +175,7 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 		return "", 0, fmt.Errorf("servicetoken: token response: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("servicetoken: token endpoint returned %d: %s", res.StatusCode, body[:min(len(body), maxErrorBody)])
+		return "", 0, tokenEndpointError(res.StatusCode, body)
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`
@@ -181,6 +188,19 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 		return "", 0, errors.New("servicetoken: token response lacks access_token or expires_in")
 	}
 	return tr.AccessToken, time.Duration(tr.ExpiresIn) * time.Second, nil
+}
+
+// tokenEndpointError keeps only the status and a well-formed OAuth error code:
+// the rest of the body is the endpoint's to choose, and may echo the assertion
+// or carry text that forges log lines.
+func tokenEndpointError(status int, body []byte) error {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &e) == nil && oauthErrorCode.MatchString(e.Error) {
+		return fmt.Errorf("servicetoken: token endpoint returned %d %s", status, e.Error)
+	}
+	return fmt.Errorf("servicetoken: token endpoint returned %d", status)
 }
 
 // assertion builds the RFC 7523 client assertion: iss and sub are the client ID,
