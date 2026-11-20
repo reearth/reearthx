@@ -231,21 +231,66 @@ var routes = map[routeKey]route{
 	{hasAuthorization: false, hasSubject: true}:  sendClientTokenActingAs,
 }
 
+// ErrOtherOrigin is returned by Transport for a request whose URL is outside
+// its origin, such as the target of a cross-host redirect. Transport sends
+// nothing, so no token leaves the accounts API's origin.
+var ErrOtherOrigin = errors.New("servicetoken: request URL is outside the transport's origin")
+
 // Transport authenticates requests to the accounts API. A request that already
 // carries an Authorization header keeps it, so calls made for a user keep the
 // user's token. Any other request gets the client token, plus ActAsHeader when
 // the context holds a Subject (see WithSubject). Place it inside any transport
 // that sets the user's token, so it sees the final headers.
 type Transport struct {
-	Source *Source
-	// Base defaults to http.DefaultTransport.
-	Base http.RoundTripper
+	source *Source
+	origin origin
+	base   http.RoundTripper
+}
+
+// NewTransport returns a Transport that sends requests only to the scheme,
+// host and port of accountsURL, the accounts API base URL. Any path in
+// accountsURL is ignored. base defaults to http.DefaultTransport.
+func NewTransport(source *Source, accountsURL string, base http.RoundTripper) (*Transport, error) {
+	if source == nil {
+		return nil, errors.New("servicetoken: Transport needs a Source")
+	}
+	o, err := parseOrigin(accountsURL)
+	if err != nil {
+		return nil, err
+	}
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return &Transport{source: source, origin: o, base: base}, nil
+}
+
+type origin struct {
+	scheme, host, port string
+}
+
+var defaultPorts = map[string]string{"http": "80", "https": "443"}
+
+func parseOrigin(raw string) (origin, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || defaultPorts[u.Scheme] == "" {
+		return origin{}, errors.New("servicetoken: the accounts URL must be an absolute http or https URL without user info")
+	}
+	return originOf(u), nil
+}
+
+func originOf(u *url.URL) origin {
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		port = defaultPorts[scheme]
+	}
+	return origin{scheme: scheme, host: strings.ToLower(u.Hostname()), port: port}
 }
 
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	base := t.Base
-	if base == nil {
-		base = http.DefaultTransport
+	if t.origin == (origin{}) || originOf(req.URL) != t.origin {
+		closeBody(req)
+		return nil, ErrOtherOrigin
 	}
 	ctx := req.Context()
 	subject, hasSubject := SubjectFrom(ctx)
@@ -254,20 +299,20 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	switch routes[routeKey{hasAuthorization: out.Header.Get("Authorization") != "", hasSubject: hasSubject}] {
 	case forwardUserToken:
-		return base.RoundTrip(out)
+		return t.base.RoundTrip(out)
 	case rejectRequest:
 		closeBody(req)
 		return nil, ErrSubjectWithUserToken
 	case sendClientTokenActingAs:
 		out.Header.Set(ActAsHeader, subject.String())
 	}
-	tok, err := t.Source.Token(ctx)
+	tok, err := t.source.Token(ctx)
 	if err != nil {
 		closeBody(req)
 		return nil, err
 	}
 	out.Header.Set("Authorization", "Bearer "+tok)
-	return base.RoundTrip(out)
+	return t.base.RoundTrip(out)
 }
 
 func closeBody(req *http.Request) {

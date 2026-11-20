@@ -187,7 +187,7 @@ func TestTransport_AddsServiceTokenOnlyWithoutUser(t *testing.T) {
 		seen = append(seen, r.Header.Get("Authorization"))
 	}))
 	defer api.Close()
-	c := &http.Client{Transport: &Transport{Source: s}}
+	c := &http.Client{Transport: newTransport(t, s, api.URL, nil)}
 
 	req, _ := http.NewRequest(http.MethodPost, api.URL, nil)
 	_, err := c.Do(req)
@@ -240,6 +240,13 @@ func TestSource_CachesShortLivedTokens(t *testing.T) {
 	assert.Equal(t, int32(1), idp.fetches.Load())
 }
 
+func newTransport(t *testing.T, s *Source, accountsURL string, base http.RoundTripper) *Transport {
+	t.Helper()
+	tr, err := NewTransport(s, accountsURL, base)
+	require.NoError(t, err)
+	return tr
+}
+
 type recordingTransport struct {
 	reqs []*http.Request
 }
@@ -281,7 +288,7 @@ func TestTransport_Routes(t *testing.T) {
 			}
 			req.Header.Set(ActAsHeader, "user:forged")
 
-			res, err := (&Transport{Source: s, Base: base}).RoundTrip(req)
+			res, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
 			require.NoError(t, err)
 			_ = res.Body.Close()
 
@@ -303,7 +310,7 @@ func TestTransport_RejectsUserTokenWithSubject(t *testing.T) {
 	req, _ := http.NewRequestWithContext(WithSubject(context.Background(), u), http.MethodPost, "http://accounts.invalid", body)
 	req.Header.Set("Authorization", "Bearer user-token")
 
-	_, err = (&Transport{Source: s, Base: base}).RoundTrip(req)
+	_, err = newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
 	assert.ErrorIs(t, err, ErrSubjectWithUserToken)
 	assert.Empty(t, base.reqs, "nothing is sent")
 	assert.Zero(t, idp.fetches.Load(), "no client token is fetched")
@@ -326,7 +333,7 @@ func TestTransport_ClosesBodyWhenTokenFails(t *testing.T) {
 
 	body := &closeTracker{Reader: strings.NewReader("{}")}
 	req, _ := http.NewRequest(http.MethodPost, "http://accounts.invalid", body)
-	_, err = (&Transport{Source: s}).RoundTrip(req)
+	_, err = newTransport(t, s, "http://accounts.invalid", nil).RoundTrip(req)
 	assert.Error(t, err)
 	assert.True(t, body.closed)
 }
@@ -360,4 +367,123 @@ func TestSource_HungFetchDoesNotWedgeTheSource(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, tok)
 	assert.Equal(t, int32(2), hits.Load())
+}
+
+func TestTransport_RefusesCrossHostRedirect(t *testing.T) {
+	user, err := User("u1")
+	require.NoError(t, err)
+	tests := []struct {
+		name          string
+		authorization string
+		subject       Subject
+	}{
+		{name: "user token", authorization: "Bearer user-token"},
+		{name: "anonymous client"},
+		{name: "client acting for a user", subject: user},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newSource(t)
+			var leaked atomic.Int32
+			other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { leaked.Add(1) }))
+			defer other.Close()
+			otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, otherURL+"/steal", http.StatusFound)
+			}))
+			defer api.Close()
+			c := &http.Client{Transport: newTransport(t, s, api.URL, nil)}
+
+			ctx := context.Background()
+			if !tt.subject.IsZero() {
+				ctx = WithSubject(ctx, tt.subject)
+			}
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, api.URL, nil)
+			if tt.authorization != "" {
+				req.Header.Set("Authorization", tt.authorization)
+			}
+			_, err := c.Do(req)
+			assert.ErrorIs(t, err, ErrOtherOrigin)
+			assert.Zero(t, leaked.Load(), "the redirect target receives no request")
+		})
+	}
+}
+
+func TestTransport_FollowsSameOriginRedirect(t *testing.T) {
+	s, idp := newSource(t)
+	var got string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "/new", http.StatusFound)
+			return
+		}
+		got = r.Header.Get("Authorization")
+	}))
+	defer api.Close()
+	c := &http.Client{Transport: newTransport(t, s, api.URL+"/api", nil)}
+
+	req, _ := http.NewRequest(http.MethodGet, api.URL+"/old", nil)
+	req.Header.Set("Authorization", "Bearer user-token")
+	res, err := c.Do(req)
+	require.NoError(t, err)
+	_ = res.Body.Close()
+	assert.Equal(t, "Bearer user-token", got)
+	assert.Zero(t, idp.fetches.Load())
+}
+
+func TestTransport_RefusesOtherOrigins(t *testing.T) {
+	for _, target := range []string{
+		"http://accounts.invalid:8080/api",
+		"https://accounts.invalid/api",
+		"http://other.invalid/api",
+	} {
+		for _, authorization := range []string{"", "Bearer user-token"} {
+			t.Run(target+" "+authorization, func(t *testing.T) {
+				s, idp := newSource(t)
+				base := &recordingTransport{}
+				body := &closeTracker{Reader: strings.NewReader("{}")}
+				req, _ := http.NewRequest(http.MethodPost, target, body)
+				if authorization != "" {
+					req.Header.Set("Authorization", authorization)
+				}
+
+				_, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+				assert.ErrorIs(t, err, ErrOtherOrigin)
+				assert.Empty(t, base.reqs, "nothing is sent")
+				assert.Zero(t, idp.fetches.Load(), "no client token is fetched")
+				assert.True(t, body.closed)
+			})
+		}
+	}
+}
+
+func TestTransport_OriginIgnoresCaseAndDefaultPort(t *testing.T) {
+	s, _ := newSource(t)
+	base := &recordingTransport{}
+	req, _ := http.NewRequest(http.MethodGet, "HTTP://Accounts.Invalid:80/api", nil)
+	res, err := newTransport(t, s, "http://accounts.invalid/", base).RoundTrip(req)
+	require.NoError(t, err)
+	_ = res.Body.Close()
+	assert.Len(t, base.reqs, 1)
+}
+
+func TestNewTransport_RejectsBadAccountsURL(t *testing.T) {
+	s, _ := newSource(t)
+	for _, raw := range []string{"", "accounts.invalid", "/api", "ftp://accounts.invalid", "http://user:pw@accounts.invalid", "http://", "://x"} {
+		t.Run(raw, func(t *testing.T) {
+			tr, err := NewTransport(s, raw, nil)
+			assert.Error(t, err)
+			assert.Nil(t, tr)
+		})
+	}
+	_, err := NewTransport(nil, "http://accounts.invalid", nil)
+	assert.Error(t, err)
+}
+
+func TestTransport_ZeroValueSendsNothing(t *testing.T) {
+	body := &closeTracker{Reader: strings.NewReader("{}")}
+	req, _ := http.NewRequest(http.MethodPost, "http://accounts.invalid", body)
+	_, err := (&Transport{}).RoundTrip(req)
+	assert.ErrorIs(t, err, ErrOtherOrigin)
+	assert.True(t, body.closed)
 }
