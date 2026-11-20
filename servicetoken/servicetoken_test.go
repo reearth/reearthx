@@ -158,6 +158,24 @@ func TestSource_TokenEndpointError(t *testing.T) {
 	assert.ErrorContains(t, err, "401")
 }
 
+func TestSource_TokenEndpointErrorBodyIsCapped(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, strings.Repeat("a", 512)+"TAIL")
+	}))
+	defer srv.Close()
+	s, err := New(Config{TokenURL: srv.URL, ClientID: "c", Audience: "a", Key: key})
+	require.NoError(t, err)
+
+	_, err = s.Token(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "403")
+	assert.Contains(t, err.Error(), strings.Repeat("a", 512))
+	assert.NotContains(t, err.Error(), "TAIL")
+}
+
 func TestTransport_AddsServiceTokenOnlyWithoutUser(t *testing.T) {
 	s, _ := newSource(t)
 	var seen []string

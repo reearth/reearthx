@@ -32,6 +32,7 @@ const (
 	// fetchTimeout bounds one token fetch, so a hung identity provider cannot
 	// hold the shared in-flight fetch forever when HTTPClient has no timeout.
 	fetchTimeout = 30 * time.Second
+	maxErrorBody = 512
 )
 
 type Config struct {
@@ -171,7 +172,7 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 		return "", 0, fmt.Errorf("servicetoken: token response: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("servicetoken: token endpoint returned %d: %s", res.StatusCode, body)
+		return "", 0, fmt.Errorf("servicetoken: token endpoint returned %d: %s", res.StatusCode, body[:min(len(body), maxErrorBody)])
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`
