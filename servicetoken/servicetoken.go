@@ -32,6 +32,7 @@ const (
 	assertionLifetime   = 5 * time.Minute
 	defaultRefreshEarly = time.Minute
 	fetchTimeout        = 30 * time.Second
+	maxTokenLifetime    = 24 * time.Hour
 )
 
 var oauthErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
@@ -49,7 +50,9 @@ type Config struct {
 	KeyID         string
 	SigningMethod jwt.SigningMethod
 	// RefreshEarly is how long before expiry a cached token is replaced.
-	// Defaults to one minute, and is capped at half the token's lifetime.
+	// Defaults to one minute, and is capped at half the token's lifetime. A
+	// token is treated as expiring within 24 hours even when expires_in says
+	// later.
 	RefreshEarly time.Duration
 	// HTTPClient sends the token request. New uses a copy that never follows
 	// redirects, so the assertion goes only to TokenURL.
@@ -87,6 +90,9 @@ func New(cfg Config) (*Source, error) {
 			return nil, err
 		}
 		cfg.SigningMethod = m
+	}
+	if cfg.RefreshEarly < 0 {
+		return nil, errors.New("servicetoken: RefreshEarly must not be negative")
 	}
 	if cfg.RefreshEarly == 0 {
 		cfg.RefreshEarly = defaultRefreshEarly
@@ -187,7 +193,7 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 	if tr.AccessToken == "" || tr.ExpiresIn <= 0 {
 		return "", 0, errors.New("servicetoken: token response lacks access_token or expires_in")
 	}
-	return tr.AccessToken, time.Duration(tr.ExpiresIn) * time.Second, nil
+	return tr.AccessToken, time.Duration(min(tr.ExpiresIn, int64(maxTokenLifetime/time.Second))) * time.Second, nil
 }
 
 // tokenEndpointError keeps only the status and a well-formed OAuth error code:

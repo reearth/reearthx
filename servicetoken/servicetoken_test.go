@@ -617,3 +617,60 @@ func TestTransport_NonCanonicalHeaderKeys(t *testing.T) {
 		assert.Equal(t, http.Header{"Authorization": {"Bearer token-1"}}, base.reqs[0].Header)
 	})
 }
+
+func newSourceWithExpiry(t *testing.T, expiresIn string, cfg Config) (*Source, *atomic.Int32) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := fetches.Add(1)
+		_, _ = fmt.Fprintf(w, `{"access_token":"token-%d","expires_in":%s}`, n, expiresIn)
+	}))
+	t.Cleanup(srv.Close)
+	cfg.TokenURL, cfg.ClientID, cfg.Audience, cfg.Key = srv.URL, "c", "a", key
+	s, err := New(cfg)
+	require.NoError(t, err)
+	return s, &fetches
+}
+
+func TestSource_CapsTokenLifetimeAtOneDay(t *testing.T) {
+	for _, expiresIn := range []string{"9000000000", "9300000000", "27000000000"} {
+		t.Run(expiresIn, func(t *testing.T) {
+			s, fetches := newSourceWithExpiry(t, expiresIn, Config{})
+			now := time.Now()
+			s.now = func() time.Time { return now }
+
+			for range 3 {
+				tok, err := s.Token(context.Background())
+				require.NoError(t, err)
+				assert.Equal(t, "token-1", tok)
+			}
+			assert.Equal(t, int32(1), fetches.Load(), "the token is cached")
+
+			now = now.Add(24 * time.Hour)
+			tok, err := s.Token(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, "token-2", tok, "the token is replaced within a day")
+		})
+	}
+}
+
+func TestSource_RejectsNonPositiveExpiresIn(t *testing.T) {
+	for _, expiresIn := range []string{"0", "-1", "-9300000000"} {
+		t.Run(expiresIn, func(t *testing.T) {
+			s, _ := newSourceWithExpiry(t, expiresIn, Config{})
+			tok, err := s.Token(context.Background())
+			assert.Error(t, err)
+			assert.Empty(t, tok)
+		})
+	}
+}
+
+func TestNew_RejectsNegativeRefreshEarly(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	s, err := New(Config{TokenURL: "http://idp.invalid", ClientID: "c", Audience: "a", Key: key, RefreshEarly: -time.Hour})
+	assert.Error(t, err)
+	assert.Nil(t, s)
+}
