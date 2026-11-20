@@ -2,6 +2,10 @@ package servicetoken
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -673,4 +677,61 @@ func TestNew_RejectsNegativeRefreshEarly(t *testing.T) {
 	s, err := New(Config{TokenURL: "http://idp.invalid", ClientID: "c", Audience: "a", Key: key, RefreshEarly: -time.Hour})
 	assert.Error(t, err)
 	assert.Nil(t, s)
+}
+
+type opaqueSigner struct{ crypto.Signer }
+
+func TestNew_EnforcesKeyPolicy(t *testing.T) {
+	rsa1024, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+	rsa2048, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	require.NoError(t, err)
+	p256, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	_, ed, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"access_token":"t","expires_in":3600}`)
+	}))
+	defer idp.Close()
+
+	tests := []struct {
+		name   string
+		key    crypto.Signer
+		method jwt.SigningMethod
+		ok     bool
+	}{
+		{name: "RSA 2048", key: rsa2048, ok: true},
+		{name: "RSA 2048 with RS384", key: rsa2048, method: jwt.SigningMethodRS384, ok: true},
+		{name: "P-256", key: p256, ok: true},
+		{name: "P-256 with ES256", key: p256, method: jwt.SigningMethodES256, ok: true},
+		{name: "RSA 1024", key: rsa1024},
+		{name: "P-224", key: p224},
+		{name: "P-384", key: p384},
+		{name: "Ed25519", key: ed},
+		{name: "opaque signer", key: opaqueSigner{rsa2048}},
+		{name: "RSA with ES256", key: rsa2048, method: jwt.SigningMethodES256},
+		{name: "RSA with PS256", key: rsa2048, method: jwt.SigningMethodPS256},
+		{name: "P-256 with RS256", key: p256, method: jwt.SigningMethodRS256},
+		{name: "P-256 with ES384", key: p256, method: jwt.SigningMethodES384},
+		{name: "P-256 with a look-alike ES256", key: p256, method: &jwt.SigningMethodECDSA{Name: "ES256", Hash: crypto.SHA512, KeySize: 32, CurveBits: 256}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := New(Config{TokenURL: idp.URL, ClientID: "c", Audience: "a", Key: tt.key, SigningMethod: tt.method})
+			if !tt.ok {
+				assert.Error(t, err)
+				assert.Nil(t, s)
+				return
+			}
+			require.NoError(t, err)
+			_, err = s.Token(context.Background())
+			assert.NoError(t, err, "the assertion signs")
+		})
+	}
 }

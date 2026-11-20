@@ -44,10 +44,13 @@ type Config struct {
 	ClientID string
 	// Audience is the accounts API audience the token is requested for.
 	Audience string
-	// Key signs the client assertion. An *rsa.PrivateKey signs with RS256 and an
-	// *ecdsa.PrivateKey with ES256 unless SigningMethod is set.
-	Key           crypto.Signer
-	KeyID         string
+	// Key signs the client assertion. It must be an *rsa.PrivateKey of at least
+	// 2048 bits or an *ecdsa.PrivateKey on P-256, the keys ParsePrivateKeyPEM
+	// returns. New rejects any other crypto.Signer.
+	Key   crypto.Signer
+	KeyID string
+	// SigningMethod defaults to RS256 for an RSA key and ES256 for a P-256 key.
+	// If set, it must be an RS method for an RSA key or ES256 for a P-256 key.
 	SigningMethod jwt.SigningMethod
 	// RefreshEarly is how long before expiry a cached token is replaced.
 	// Defaults to one minute, and is capped at half the token's lifetime. A
@@ -84,12 +87,12 @@ func New(cfg Config) (*Source, error) {
 	if cfg.TokenURL == "" || cfg.ClientID == "" || cfg.Audience == "" || cfg.Key == nil {
 		return nil, errors.New("servicetoken: TokenURL, ClientID, Audience and Key are required")
 	}
-	if cfg.SigningMethod == nil {
-		m, err := defaultSigningMethod(cfg.Key)
-		if err != nil {
-			return nil, err
-		}
-		cfg.SigningMethod = m
+	key, err := checkKeyPolicy(cfg.Key)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.SigningMethod, err = signingMethodFor(key, cfg.SigningMethod); err != nil {
+		return nil, err
 	}
 	if cfg.RefreshEarly < 0 {
 		return nil, errors.New("servicetoken: RefreshEarly must not be negative")
@@ -106,14 +109,21 @@ func New(cfg Config) (*Source, error) {
 	return &Source{cfg: cfg, now: time.Now, fetchTimeout: fetchTimeout}, nil
 }
 
-func defaultSigningMethod(k crypto.Signer) (jwt.SigningMethod, error) {
-	switch k.Public().(type) {
-	case *rsa.PublicKey:
-		return jwt.SigningMethodRS256, nil
-	case *ecdsa.PublicKey:
-		return jwt.SigningMethodES256, nil
+func signingMethodFor(key crypto.Signer, m jwt.SigningMethod) (jwt.SigningMethod, error) {
+	var allowed []jwt.SigningMethod
+	switch key.(type) {
+	case *rsa.PrivateKey:
+		allowed = []jwt.SigningMethod{jwt.SigningMethodRS256, jwt.SigningMethodRS384, jwt.SigningMethodRS512}
+	case *ecdsa.PrivateKey:
+		allowed = []jwt.SigningMethod{jwt.SigningMethodES256}
 	}
-	return nil, fmt.Errorf("servicetoken: no default signing method for %T", k)
+	if m == nil {
+		return allowed[0], nil
+	}
+	if !slices.Contains(allowed, m) {
+		return nil, fmt.Errorf("servicetoken: signing method %s does not fit a %T", m.Alg(), key)
+	}
+	return m, nil
 }
 
 func (s *Source) Token(ctx context.Context) (string, error) {

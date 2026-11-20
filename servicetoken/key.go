@@ -39,6 +39,12 @@ func ParsePrivateKeyPEM(data []byte) (crypto.Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("servicetoken: cannot parse %s block", block.Type)
 	}
+	return checkKeyPolicy(key)
+}
+
+// checkKeyPolicy accepts only RSA keys of at least minRSABits and ECDSA P-256
+// keys, as concrete types, because jwt signs only with those.
+func checkKeyPolicy(key any) (crypto.Signer, error) {
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
 		if bits := k.N.BitLen(); bits < minRSABits {
@@ -47,7 +53,7 @@ func ParsePrivateKeyPEM(data []byte) (crypto.Signer, error) {
 		return k, nil
 	case *ecdsa.PrivateKey:
 		if k.Curve != elliptic.P256() {
-			return nil, fmt.Errorf("servicetoken: ECDSA key uses %s, want P-256", k.Curve.Params().Name)
+			return nil, errors.New("servicetoken: ECDSA key must use P-256")
 		}
 		return k, nil
 	}
