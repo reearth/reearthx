@@ -178,3 +178,25 @@ func TestMemoryDropsExpiredRequestsOnSave(t *testing.T) {
 	got, _ := m.FindByID(ctx, old.ID())
 	assert.Nil(t, got)
 }
+
+func TestServerRequiresBrowserBinding(t *testing.T) {
+	ctx := context.Background()
+	u := lo.Must(url.Parse("https://example.com"))
+	web := lo.Must(url.Parse("https://web.example.com"))
+	storage := lo.Must(NewStorage(ctx, StorageConfig{
+		Domain:       u.String(),
+		ClientDomain: web.String(),
+		ClientID:     "default-client",
+		ConfigRepo:   &configRepo{},
+		RequestRepo:  &requestRepo{},
+		Issuer:       "https://example.com/",
+	}))
+	cfg := ServerConfig{Issuer: "https://example.com/", Storage: storage}
+
+	_, err := Server(ctx, cfg)
+	assert.Error(t, err)
+
+	cfg.Binding = newBrowserBinding(storage.(*Storage), u, web)
+	_, err = Server(ctx, cfg)
+	assert.NoError(t, err)
+}
