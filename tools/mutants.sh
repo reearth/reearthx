@@ -31,9 +31,14 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 	fi
 
 	if ! grep -qFx -- "$pkg $regex" "$work/baseline" 2>/dev/null; then
-		if ! (cd "$root" && go test -vet=off -count=1 -run "$regex" "$pkg" >"$work/out" 2>&1 </dev/null); then
+		if ! (cd "$root" && go test -v -vet=off -count=1 -run "$regex" "$pkg" >"$work/out" 2>&1 </dev/null); then
 			echo "FAIL $label: tests fail without the mutant, so a kill proves nothing"
 			cat "$work/out"
+			failures=$((failures + 1))
+			continue
+		fi
+		if ! grep -qE -- '^--- PASS: ' "$work/out"; then
+			echo "FAIL $label: regex matches no test in $pkg: $regex"
 			failures=$((failures + 1))
 			continue
 		fi
@@ -55,8 +60,15 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 	if (cd "$work/mod" && go test -vet=off -count=1 -run "$regex" "$pkg" >"$work/out" 2>&1 </dev/null); then
 		echo "SURVIVED $label: $old => $new"
 		failures=$((failures + 1))
+		continue
+	fi
+	killers="$(grep -E -- '^ *--- FAIL: Test' "$work/out" | sed -E 's/^ *--- FAIL: //; s/ \(.*//' | paste -sd ' ' - || true)"
+	if [[ -z "$killers" ]]; then
+		echo "FAIL $label: go test failed with no failing test, so the mutant broke the test build"
+		cat "$work/out"
+		failures=$((failures + 1))
 	else
-		echo "killed $label by $(grep -E -- '--- FAIL' "$work/out" | sed -E 's/^ *--- FAIL: //; s/ \(.*//' | paste -sd ' ' - || true)"
+		echo "killed $label by $killers"
 	fi
 done <"$list"
 
