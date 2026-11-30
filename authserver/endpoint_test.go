@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -273,9 +274,27 @@ func TestEndpoint(t *testing.T) {
 }
 
 var httpClient = &http.Client{
+	Jar: httpsJar{lo.Must(cookiejar.New(nil))},
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
+}
+
+// httpsJar keeps Secure cookies on the plain-HTTP test server, which stands in for an https host.
+type httpsJar struct{ *cookiejar.Jar }
+
+func (j httpsJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
+	j.Jar.SetCookies(asHTTPS(u), cookies)
+}
+
+func (j httpsJar) Cookies(u *url.URL) []*http.Cookie {
+	return j.Jar.Cookies(asHTTPS(u))
+}
+
+func asHTTPS(u *url.URL) *url.URL {
+	v := *u
+	v.Scheme = "https"
+	return &v
 }
 
 func send(method, u string, form bool, body any, headers map[string]string) *http.Response {
