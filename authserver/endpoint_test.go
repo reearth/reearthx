@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -273,6 +274,7 @@ func TestEndpoint(t *testing.T) {
 }
 
 var httpClient = &http.Client{
+	Jar: lo.Must(cookiejar.New(nil)),
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
