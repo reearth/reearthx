@@ -2,6 +2,7 @@ package authserver
 
 import (
 	"context"
+	"time"
 
 	"github.com/reearth/reearthx/rerror"
 	"github.com/reearth/reearthx/util"
@@ -48,6 +49,13 @@ func (r *Memory) FindBySubject(_ context.Context, s string) (*Request, error) {
 }
 
 func (r *Memory) Save(_ context.Context, request *Request) error {
+	now := time.Now()
+	r.data.Range(func(id RequestID, req *Request) bool {
+		if req.expired(now) {
+			r.data.Delete(id)
+		}
+		return true
+	})
 	r.data.Store(request.ID(), request)
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/golang/gddo/httputil/header"
@@ -17,9 +18,14 @@ type ServerConfig struct {
 	Issuer  string
 	Key     string
 	Storage op.Storage
+	Binding browserBinding
 }
 
 func Server(ctx context.Context, cfg ServerConfig) (*mux.Router, error) {
+	if len(cfg.Binding.key) == 0 {
+		return nil, errors.New("browser binding key is empty")
+	}
+
 	handler, err := op.NewOpenIDProvider(
 		ctx,
 		&op.Config{
@@ -30,6 +36,7 @@ func Server(ctx context.Context, cfg ServerConfig) (*mux.Router, error) {
 		cfg.Storage,
 		op.WithHttpInterceptors(jsonToFormHandler()),
 		op.WithHttpInterceptors(setURLVarsHandler()),
+		op.WithHttpInterceptors(cfg.Binding.interceptor()),
 		op.WithCustomEndSessionEndpoint(op.NewEndpoint(logoutEndpoint)),
 		op.WithCustomKeysEndpoint(op.NewEndpoint(jwksEndpoint)),
 	)

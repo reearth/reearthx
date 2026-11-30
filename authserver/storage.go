@@ -10,10 +10,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/reearth/reearthx/log"
+	"github.com/reearth/reearthx/rerror"
 	"github.com/zitadel/oidc/pkg/crypto"
 	"github.com/zitadel/oidc/pkg/oidc"
 	"github.com/zitadel/oidc/pkg/op"
 	"gopkg.in/square/go-jose.v2"
+)
+
+var (
+	errAuthRequestExpired = errors.New("auth request expired")
+	errAuthCodeIssued     = errors.New("auth code already issued")
 )
 
 type Storage struct {
@@ -181,14 +187,31 @@ func (s *Storage) AuthRequestByID(ctx context.Context, requestID string) (op.Aut
 	if err != nil {
 		return nil, err
 	}
-	return request, nil
+	return s.unexpired(ctx, request)
 }
 
 func (s *Storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRequest, error) {
 	if code == "" {
 		return nil, errors.New("invalid code")
 	}
-	return s.requestRepo.FindByCode(ctx, code)
+	request, err := s.requestRepo.FindByCode(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	return s.unexpired(ctx, request)
+}
+
+func (s *Storage) unexpired(ctx context.Context, request *Request) (op.AuthRequest, error) {
+	if request == nil {
+		return nil, rerror.ErrNotFound
+	}
+	if !request.expired(time.Now()) {
+		return request, nil
+	}
+	if err := s.requestRepo.Remove(ctx, request.ID()); err != nil {
+		return nil, err
+	}
+	return nil, errAuthRequestExpired
 }
 
 func (s *Storage) AuthRequestBySubject(ctx context.Context, subject string) (op.AuthRequest, error) {
@@ -205,6 +228,9 @@ func (s *Storage) SaveAuthCode(ctx context.Context, requestID, code string) erro
 		return err
 	}
 	request2 := request.(*Request)
+	if request2.GetCode() != "" {
+		return errAuthCodeIssued
+	}
 	request2.SetCode(code)
 	return s.updateRequest(ctx, requestID, *request2)
 }
