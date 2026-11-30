@@ -3,7 +3,9 @@ package appx
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -59,11 +61,19 @@ func TestAuthMiddlewareContract(t *testing.T) {
 		tok.Header["kid"] = "0"
 		return lo.Must(tok.SignedString([]byte("shared-secret")))
 	}
+	signHS256WithPublicKey := func(c jwt.MapClaims) string {
+		tok := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
+		tok.Header["kid"] = "0"
+		pub := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: lo.Must(x509.MarshalPKIXPublicKey(&key.PublicKey))})
+		return lo.Must(tok.SignedString(pub))
+	}
 	signNone := func(c jwt.MapClaims) string {
 		tok := jwt.NewWithClaims(jwt.SigningMethodNone, c)
 		tok.Header["kid"] = "0"
 		return lo.Must(tok.SignedString(jwt.UnsafeAllowNoneSignatureType))
 	}
+
+	bearer := func(token string) string { return "Bearer " + token }
 
 	type outcome struct {
 		status   int
@@ -73,20 +83,24 @@ func TestAuthMiddlewareContract(t *testing.T) {
 	accepted := outcome{status: http.StatusOK, authInfo: true}
 
 	cases := []struct {
-		name     string
-		token    string
-		required outcome
-		optional outcome
+		name          string
+		authorization string
+		required      outcome
+		optional      outcome
 	}{
 		{"no token", "", outcome{status: http.StatusBadRequest}, outcome{status: http.StatusOK}},
-		{"garbage", "not-a-jwt", refused, refused},
-		{"wrong iss", signRS256(claims(func(c jwt.MapClaims) { c["iss"] = "https://other.example.net/" })), refused, refused},
-		{"wrong aud", signRS256(claims(func(c jwt.MapClaims) { c["aud"] = []string{"other"} })), refused, refused},
-		{"alg HS256", signHS256(claims(nil)), refused, refused},
-		{"alg none", signNone(claims(nil)), refused, refused},
-		{"expired", signRS256(claims(func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Hour).Unix() })), refused, refused},
-		{"valid", signRS256(claims(nil)), accepted, accepted},
-		{"no exp is accepted (known gap, revisit by 2027-03-31)", signRS256(claims(func(c jwt.MapClaims) { delete(c, "exp") })), accepted, accepted},
+		{"garbage", bearer("not-a-jwt"), refused, refused},
+		{"wrong iss", bearer(signRS256(claims(func(c jwt.MapClaims) { c["iss"] = "https://other.example.net/" }))), refused, refused},
+		{"wrong aud", bearer(signRS256(claims(func(c jwt.MapClaims) { c["aud"] = []string{"other"} }))), refused, refused},
+		{"alg HS256", bearer(signHS256(claims(nil))), refused, refused},
+		{"alg none", bearer(signNone(claims(nil))), refused, refused},
+		{"not yet valid (nbf)", bearer(signRS256(claims(func(c jwt.MapClaims) { c["nbf"] = time.Now().Add(time.Hour).Unix() }))), refused, refused},
+		{"issued in the future (iat)", bearer(signRS256(claims(func(c jwt.MapClaims) { c["iat"] = time.Now().Add(time.Hour).Unix() }))), refused, refused},
+		{"alg HS256 keyed with the RSA public key", bearer(signHS256WithPublicKey(claims(nil))), refused, refused},
+		{"empty bearer is a server error (known gap, revisit by 2027-03-31)", "Bearer ", outcome{status: http.StatusInternalServerError}, outcome{status: http.StatusInternalServerError}},
+		{"expired", bearer(signRS256(claims(func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Hour).Unix() }))), refused, refused},
+		{"valid", bearer(signRS256(claims(nil))), accepted, accepted},
+		{"no exp is accepted (known gap, revisit by 2027-03-31)", bearer(signRS256(claims(func(c jwt.MapClaims) { delete(c, "exp") }))), accepted, accepted},
 	}
 
 	for _, optional := range []bool{false, true} {
@@ -105,8 +119,8 @@ func TestAuthMiddlewareContract(t *testing.T) {
 				expected := lo.Ternary(optional, tc.optional, tc.required)
 
 				req := httptest.NewRequest(http.MethodGet, "/", nil)
-				if tc.token != "" {
-					req.Header.Set("Authorization", "Bearer "+tc.token)
+				if tc.authorization != "" {
+					req.Header.Set("Authorization", tc.authorization)
 				}
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, req)
