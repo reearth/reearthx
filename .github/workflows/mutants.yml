@@ -1,6 +1,11 @@
 name: Mutants
 on:
   pull_request:
+    paths:
+      - authserver/**
+      - appx/**
+      - tools/mutants.*
+      - .github/workflows/mutants.yml
 permissions:
   contents: read
 concurrency:
@@ -30,5 +35,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
+      - name: mutant controls
+        run: tools/mutants.selftest.sh
       - name: mutants
         run: tools/mutants.sh

@@ -11,14 +11,22 @@ authserver/request.go	return now.Sub(a.CreatedAt()) > authRequestTTL	return fals
 authserver/storage.go	if request2.GetCode() != "" {	if false {	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires)$
 # Server starts with an empty binding key
 authserver/handler_server.go	if len(cfg.Binding.key) == 0 {	if false {	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires|TestServerRequiresBrowserBinding)$
+# the binding cookie loses the __Host- prefix on https
+authserver/binding.go	if b.secure {	if false {	./authserver	^TestBindingCookieIsHostOnlyOnHTTPS$
+# the binding cookie stays after the callback
+authserver/binding.go	b.clear(w, r.URL.Query().Get("id"))		./authserver	^TestBindingCookieIsClearedAfterCallback$
 
 # logout redirects to the raw returnTo
 authserver/handler_logout.go	logoutRedirect(webURL, ec.QueryParam("returnTo"))	ec.QueryParam("returnTo")	./authserver	^TestLogoutReturnTo$
+# logout keeps userinfo in returnTo
+authserver/handler_logout.go	 || u.User != nil		./authserver	^TestLogoutReturnTo$
 # logout ignores the returnTo host
 authserver/handler_logout.go	 || u.Host != webURL.Host		./authserver	^TestLogoutReturnTo$
 
 # refresh token aud is the API audience again
 authserver/storage.go	[]string{s.issuer + "oauth/token"}	audience	./authserver	^(TestEndpoint|TestRefreshTokenIsNotAnAPIBearer)$
+# a refresh token without api_aud refreshes into a token without the API audience
+authserver/refresh_token.go	if len(c.APIAudience) == 0 {	if false {	./authserver	^TestRefreshTokenWithoutAPIAudienceStillRefreshes$
 
 # AuthMiddleware lets a missing token through in required mode
 appx/jwt.go	jwtmiddleware.WithCredentialsOptional(optional)	jwtmiddleware.WithCredentialsOptional(true)	./appx	^TestAuthMiddlewareContract$
