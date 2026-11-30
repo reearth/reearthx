@@ -1,0 +1,743 @@
+[
+  {
+    "method": "CONNECT",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "DELETE",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "HEAD",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "POST",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PUT",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "REPORT",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "TRACE",
+    "path": "/.well-known/openid-configuration",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "POST",
+    "path": "/api/login",
+    "class": "bound-browser",
+    "status": 302,
+    "location_host": "web.example.com"
+  },
+  {
+    "method": "CONNECT",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "GET",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 307,
+    "location_host": "web.example.com"
+  },
+  {
+    "method": "HEAD",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "POST",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "PUT",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "REPORT",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "TRACE",
+    "path": "/api/logout",
+    "class": "anonymous-oidc",
+    "status": 302
+  },
+  {
+    "method": "CONNECT",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "DELETE",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "GET",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "HEAD",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "PATCH",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "POST",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "PUT",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "REPORT",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "TRACE",
+    "path": "/authorize",
+    "class": "anonymous-oidc",
+    "status": 400
+  },
+  {
+    "method": "CONNECT",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "DELETE",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "GET",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "HEAD",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "PATCH",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "POST",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "PUT",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "REPORT",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "TRACE",
+    "path": "/authorize/callback",
+    "class": "bound-browser",
+    "status": 400
+  },
+  {
+    "method": "CONNECT",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "DELETE",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "HEAD",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "POST",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PUT",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "REPORT",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "TRACE",
+    "path": "/healthz",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "CONNECT",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "DELETE",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "HEAD",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "POST",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PUT",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "REPORT",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "TRACE",
+    "path": "/jwks.json",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "CONNECT",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "DELETE",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "HEAD",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "PATCH",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "PUT",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "REPORT",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "TRACE",
+    "path": "/oauth/introspect",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "CONNECT",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "DELETE",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "HEAD",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "PATCH",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "PUT",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "REPORT",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "TRACE",
+    "path": "/oauth/token",
+    "class": "token-endpoint",
+    "status": 400
+  },
+  {
+    "method": "CONNECT",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "DELETE",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "GET",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "HEAD",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PATCH",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "POST",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "PUT",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "REPORT",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "TRACE",
+    "path": "/ready",
+    "class": "public-discovery",
+    "status": 200
+  },
+  {
+    "method": "CONNECT",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "DELETE",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "GET",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "HEAD",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "PATCH",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "POST",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "PUT",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "REPORT",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "TRACE",
+    "path": "/revoke",
+    "class": "m2m-out-of-scope",
+    "status": 401
+  },
+  {
+    "method": "CONNECT",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "DELETE",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "GET",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "HEAD",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "PATCH",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "POST",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "PROPFIND",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "PUT",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "REPORT",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "TRACE",
+    "path": "/userinfo",
+    "class": "bearer",
+    "status": 401
+  },
+  {
+    "method": "GET",
+    "path": "/v2/logout",
+    "class": "anonymous-oidc",
+    "status": 307,
+    "location_host": "web.example.com"
+  }
+]
