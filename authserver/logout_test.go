@@ -29,6 +29,7 @@ func TestLogoutReturnTo(t *testing.T) {
 		"https://other.example.net/x":                "https://web.example.com",
 		"//other.example.net":                        "https://web.example.com",
 		"https://web.example.com@other.example.net/": "https://web.example.com",
+		"https://x@web.example.com/":                 "https://web.example.com",
 		"http://web.example.com/":                    "https://web.example.com",
 		"ftp://web.example.com/":                     "https://web.example.com",
 		"":                                           "https://web.example.com",

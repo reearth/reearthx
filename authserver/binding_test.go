@@ -71,19 +71,39 @@ func (b browser) authorize(t *testing.T, ts *httptest.Server) string {
 
 func startServer(t *testing.T, rr RequestRepo) *httptest.Server {
 	t.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	mountEndpoint(ts, "http", rr)
+	ts.Start()
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func startHTTPSServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	mountEndpoint(ts, "https", &requestRepo{})
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func newHTTPSBrowser(ts *httptest.Server) browser {
+	b := newBrowser()
+	b.c.Transport = ts.Client().Transport
+	return b
+}
+
+func mountEndpoint(ts *httptest.Server, scheme string, rr RequestRepo) {
 	e := echo.New()
-	ts := httptest.NewUnstartedServer(e)
+	ts.Config.Handler = e
 	Endpoint(context.Background(), EndpointConfig{
-		URL:             lo.Must(url.Parse("http://" + ts.Listener.Addr().String())),
+		URL:             lo.Must(url.Parse(scheme + "://" + ts.Listener.Addr().String())),
 		WebURL:          lo.Must(url.Parse("https://web.example.com")),
 		DefaultClientID: "default-client",
 		UserRepo:        &userRepo{},
 		ConfigRepo:      &configRepo{},
 		RequestRepo:     rr,
 	}, e.Group(""))
-	ts.Start()
-	t.Cleanup(ts.Close)
-	return ts
 }
 
 func codeOf(res *http.Response) string {
@@ -121,7 +141,11 @@ func TestCallbackIsSingleUse(t *testing.T) {
 	id := b.authorize(t, ts)
 	require.True(t, isCallbackRedirect(b.login(ts, id)))
 
+	u := lo.Must(url.Parse(ts.URL))
+	bound := b.c.Jar.Cookies(u)
+
 	assert.NotEmpty(t, codeOf(b.callback(ts, id)))
+	b.c.Jar.SetCookies(u, bound)
 	assert.Empty(t, codeOf(b.callback(ts, id)), "a second callback issued another code")
 }
 
@@ -177,6 +201,33 @@ func TestMemoryDropsExpiredRequestsOnSave(t *testing.T) {
 
 	got, _ := m.FindByID(ctx, old.ID())
 	assert.Nil(t, got)
+}
+
+func TestBindingCookieIsHostOnlyOnHTTPS(t *testing.T) {
+	ts := startHTTPSServer(t)
+	u := lo.Must(url.Parse(ts.URL))
+	starter := newHTTPSBrowser(ts)
+	id := starter.authorize(t, ts)
+
+	cookies := starter.c.Jar.Cookies(u)
+	require.Len(t, cookies, 1)
+	assert.Equal(t, "__Host-authsrv_"+id, cookies[0].Name)
+
+	other := newHTTPSBrowser(ts)
+	other.c.Jar.SetCookies(u, []*http.Cookie{{Name: "authsrv_" + id, Value: cookies[0].Value}})
+	assert.False(t, isCallbackRedirect(other.login(ts, id)), "a cookie without the __Host- prefix bound the request")
+	assert.True(t, isCallbackRedirect(starter.login(ts, id)))
+}
+
+func TestBindingCookieIsClearedAfterCallback(t *testing.T) {
+	ts := startServer(t, &requestRepo{})
+	u := lo.Must(url.Parse(ts.URL))
+	b := newBrowser()
+	id := b.authorize(t, ts)
+	require.True(t, isCallbackRedirect(b.login(ts, id)))
+	require.NotEmpty(t, codeOf(b.callback(ts, id)))
+
+	assert.Empty(t, b.c.Jar.Cookies(u))
 }
 
 func TestServerRequiresBrowserBinding(t *testing.T) {

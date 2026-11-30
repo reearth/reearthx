@@ -2,11 +2,13 @@ package authserver
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -14,9 +16,40 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/square/go-jose.v2"
 )
 
 func TestRefreshTokenIsNotAnAPIBearer(t *testing.T) {
+	ts := startTokenServer(t, &configRepo{})
+	tokens := issueTokens(t, ts.URL)
+	refreshed := refresh(t, ts.URL, tokens["refresh_token"])
+
+	assert.Equal(t, http.StatusOK, apiStatus(ts.URL, tokens["access_token"]))
+	assert.Equal(t, http.StatusOK, apiStatus(ts.URL, refreshed["access_token"]), "an access token from a refresh is accepted")
+	assert.Equal(t, http.StatusUnauthorized, apiStatus(ts.URL, tokens["refresh_token"]), "a refresh token is not an API bearer")
+	assert.Equal(t, http.StatusUnauthorized, apiStatus(ts.URL, refreshed["refresh_token"]), "a rotated refresh token is not an API bearer")
+}
+
+func TestRefreshTokenWithoutAPIAudienceStillRefreshes(t *testing.T) {
+	cr := &configRepo{}
+	ts := startTokenServer(t, cr)
+	tokens := issueTokens(t, ts.URL)
+
+	var claims map[string]any
+	require.NoError(t, json.Unmarshal(lo.Must(base64.RawURLEncoding.DecodeString(strings.Split(tokens["refresh_token"], ".")[1])), &claims))
+	claims["aud"] = claims["api_aud"]
+	delete(claims, "api_aud")
+	_, sigKey, _, err := initKeys([]byte(cr.c.Key), []byte(cr.c.Cert))
+	require.NoError(t, err)
+	signer := lo.Must(jose.NewSigner(*sigKey, (&jose.SignerOptions{}).WithType("JWT")))
+	legacy := lo.Must(lo.Must(signer.Sign(lo.Must(json.Marshal(claims)))).CompactSerialize())
+
+	refreshed := refresh(t, ts.URL, legacy)
+	assert.Equal(t, http.StatusOK, apiStatus(ts.URL, refreshed["access_token"]), "a refresh token minted without api_aud yields an access token for the API")
+}
+
+func startTokenServer(t *testing.T, cr *configRepo) *httptest.Server {
+	t.Helper()
 	e := echo.New()
 	ts := httptest.NewUnstartedServer(e)
 	Endpoint(context.Background(), EndpointConfig{
@@ -24,32 +57,30 @@ func TestRefreshTokenIsNotAnAPIBearer(t *testing.T) {
 		WebURL:          lo.Must(url.Parse("https://web.example.com")),
 		DefaultClientID: "default-client",
 		UserRepo:        &userRepo{},
-		ConfigRepo:      &configRepo{},
+		ConfigRepo:      cr,
 		RequestRepo:     &requestRepo{},
 	}, e.Group(""))
 	ts.Start()
-	defer ts.Close()
+	t.Cleanup(ts.Close)
+	return ts
+}
 
-	tokens := issueTokens(t, ts.URL)
-	refreshed := tokenResponse(t, send(http.MethodPost, ts.URL+"/oauth/token", true, map[string]string{
+func refresh(t *testing.T, base, refreshToken string) map[string]string {
+	t.Helper()
+	return tokenResponse(t, send(http.MethodPost, base+"/oauth/token", true, map[string]string{
 		"grant_type":    "refresh_token",
 		"client_id":     "default-client",
-		"refresh_token": tokens["refresh_token"],
+		"refresh_token": refreshToken,
 	}, nil))
+}
 
-	mw := lo.Must(appx.AuthMiddleware([]appx.JWTProvider{{ISS: ts.URL + "/", AUD: []string{ts.URL}}}, nil, false))
-	status := func(token string) int {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		mw(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })).ServeHTTP(rec, req)
-		return rec.Code
-	}
-
-	assert.Equal(t, http.StatusOK, status(tokens["access_token"]))
-	assert.Equal(t, http.StatusOK, status(refreshed["access_token"]), "an access token from a refresh is accepted")
-	assert.Equal(t, http.StatusUnauthorized, status(tokens["refresh_token"]), "a refresh token is not an API bearer")
-	assert.Equal(t, http.StatusUnauthorized, status(refreshed["refresh_token"]), "a rotated refresh token is not an API bearer")
+func apiStatus(base, token string) int {
+	mw := lo.Must(appx.AuthMiddleware([]appx.JWTProvider{{ISS: base + "/", AUD: []string{base}}}, nil, false))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	mw(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })).ServeHTTP(rec, req)
+	return rec.Code
 }
 
 func issueTokens(t *testing.T, base string) map[string]string {
