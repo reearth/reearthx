@@ -52,6 +52,17 @@ type routeOutcome struct {
 	LocationHost string     `json:"location_host,omitempty"`
 }
 
+func anonymousOutcomeFits(o routeOutcome) bool {
+	switch o.Class {
+	case bearer, tokenEndpoint, m2mOutOfScope:
+		return o.Status >= http.StatusBadRequest
+	case boundBrowser:
+		return o.Status >= http.StatusBadRequest || o.LocationHost == "web.example.com"
+	default:
+		return true
+	}
+}
+
 const routesSnapshot = "testdata/routes.snapshot.json"
 
 func TestRoutePolicy(t *testing.T) {
@@ -95,6 +106,7 @@ func TestRoutePolicy(t *testing.T) {
 		if loc := res.Header.Get("Location"); loc != "" {
 			o.LocationHost = lo.Must(url.Parse(loc)).Host
 		}
+		assert.Truef(t, anonymousOutcomeFits(o), "%s is classed %s but answered an anonymous request with %d %s", key, class, o.Status, o.LocationHost)
 		got = append(got, o)
 	}
 
