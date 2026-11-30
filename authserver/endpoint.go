@@ -93,11 +93,11 @@ func Endpoint(ctx context.Context, cfg EndpointConfig, g *echo.Group) {
 		Storage:   storage,
 	}))
 
-	g.GET(logoutEndpoint, LogoutHandler())
+	g.GET(logoutEndpoint, LogoutHandler(cfg.WebURL))
 
 	// compatibility with auth0/auth0-spa-js; the logout endpoint URL is hard-coded
 	// https://github.com/auth0/auth0-spa-js/issues/845
-	g.GET("v2/logout", LogoutHandler())
+	g.GET("v2/logout", LogoutHandler(cfg.WebURL))
 
 	debugMsg := ""
 	if cfg.Dev {
