@@ -16,6 +16,7 @@ import (
 const (
 	authRequestTTL      = 10 * time.Minute
 	bindingCookiePrefix = "authsrv_"
+	hostOnlyPrefix      = "__Host-"
 	bindingKeyLabel     = "reearthx/authserver browser binding v1"
 )
 
@@ -40,6 +41,9 @@ func (s *Storage) bindingKey() []byte {
 }
 
 func (b browserBinding) cookieName(id string) string {
+	if b.secure {
+		return hostOnlyPrefix + bindingCookiePrefix + id
+	}
 	return bindingCookiePrefix + id
 }
 
@@ -50,11 +54,19 @@ func (b browserBinding) mac(id string) []byte {
 }
 
 func (b browserBinding) set(w http.ResponseWriter, id string) {
+	b.write(w, id, base64.RawURLEncoding.EncodeToString(b.mac(id)), int(authRequestTTL.Seconds()))
+}
+
+func (b browserBinding) clear(w http.ResponseWriter, id string) {
+	b.write(w, id, "", -1)
+}
+
+func (b browserBinding) write(w http.ResponseWriter, id, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     b.cookieName(id),
-		Value:    base64.RawURLEncoding.EncodeToString(b.mac(id)),
+		Value:    value,
 		Path:     "/",
-		MaxAge:   int(authRequestTTL.Seconds()),
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   b.secure,
 		SameSite: http.SameSiteLaxMode,
@@ -87,6 +99,7 @@ func (b browserBinding) interceptor() op.HttpInterceptor {
 					http.Error(w, "auth request is not bound to this browser", http.StatusBadRequest)
 					return
 				}
+				b.clear(w, r.URL.Query().Get("id"))
 				next.ServeHTTP(w, r)
 			default:
 				next.ServeHTTP(w, r)
