@@ -278,18 +278,19 @@ func (s *Storage) CreateAccessAndRefreshTokens(ctx context.Context, request op.T
 		audience = append(audience, client.GetID())
 	}
 	claims := &refreshTokenClaims{
-		TokenUse:  "refresh_token",
-		JWTID:     uuid.NewString(),
-		AuthID:    authID,
-		AMR:       amr,
-		Issuer:    s.issuer,
-		Subject:   request.GetSubject(),
-		Scope:     request.GetScopes(),
-		Audience:  audience,
-		IssuedAt:  oidc.Time(now.Add(-skew)),
-		ExpiresAt: oidc.Time(refreshTokenExpiresAt),
-		ClientID:  client.GetID(),
-		AuthTime:  oidc.Time(authTime),
+		TokenUse:    "refresh_token",
+		JWTID:       uuid.NewString(),
+		AuthID:      authID,
+		AMR:         amr,
+		Issuer:      s.issuer,
+		Subject:     request.GetSubject(),
+		Scope:       request.GetScopes(),
+		Audience:    []string{s.issuer + "oauth/token"},
+		APIAudience: audience,
+		IssuedAt:    oidc.Time(now.Add(-skew)),
+		ExpiresAt:   oidc.Time(refreshTokenExpiresAt),
+		ClientID:    client.GetID(),
+		AuthTime:    oidc.Time(authTime),
 	}
 
 	newRefreshToken, err = crypto.Sign(claims, signer.Signer())
