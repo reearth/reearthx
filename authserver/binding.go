@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/zitadel/oidc/pkg/op"
@@ -18,19 +19,14 @@ const (
 	bindingKeyLabel     = "reearthx/authserver browser binding v1"
 )
 
-// browserBinding ties an auth request to the browser that started it with a per-request HMAC cookie.
 type browserBinding struct {
-	key    []byte
-	path   string
-	secure bool
+	key      []byte
+	secure   bool
+	loginURL string
 }
 
-func newBrowserBinding(s *Storage, u *url.URL) browserBinding {
-	path := u.Path
-	if path == "" {
-		path = "/"
-	}
-	return browserBinding{key: s.bindingKey(), path: path, secure: u.Scheme == "https"}
+func newBrowserBinding(s *Storage, u, webURL *url.URL) browserBinding {
+	return browserBinding{key: s.bindingKey(), secure: u.Scheme == "https", loginURL: webURL.String() + "/login"}
 }
 
 func (s *Storage) bindingKey() []byte {
@@ -57,7 +53,7 @@ func (b browserBinding) set(w http.ResponseWriter, id string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     b.cookieName(id),
 		Value:    base64.RawURLEncoding.EncodeToString(b.mac(id)),
-		Path:     b.path,
+		Path:     "/",
 		MaxAge:   int(authRequestTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   b.secure,
@@ -85,7 +81,7 @@ func (b browserBinding) interceptor() op.HttpInterceptor {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/authorize":
-				next.ServeHTTP(&bindingWriter{ResponseWriter: w, binding: b}, r)
+				next.ServeHTTP(&loginRedirectWriter{ResponseWriter: w, binding: b}, r)
 			case "/authorize/callback":
 				if !b.verify(r, r.URL.Query().Get("id")) {
 					http.Error(w, "auth request is not bound to this browser", http.StatusBadRequest)
@@ -99,19 +95,28 @@ func (b browserBinding) interceptor() op.HttpInterceptor {
 	}
 }
 
-// bindingWriter sets the binding cookie when /authorize redirects to the login page with a new request id.
-type bindingWriter struct {
+type loginRedirectWriter struct {
 	http.ResponseWriter
 	binding browserBinding
 }
 
-func (w *bindingWriter) WriteHeader(status int) {
+func (w *loginRedirectWriter) WriteHeader(status int) {
 	if status == http.StatusFound {
-		if loc, err := url.Parse(w.Header().Get("Location")); err == nil {
-			if id := loc.Query().Get("id"); id != "" {
-				w.binding.set(w.ResponseWriter, id)
-			}
+		if id, ok := w.binding.loginRequestID(w.Header().Get("Location")); ok {
+			w.binding.set(w.ResponseWriter, id)
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)
+}
+
+func (b browserBinding) loginRequestID(location string) (string, bool) {
+	page, query, _ := strings.Cut(location, "?")
+	if page != b.loginURL {
+		return "", false
+	}
+	v, err := url.ParseQuery(query)
+	if err != nil || v.Get("id") == "" {
+		return "", false
+	}
+	return v.Get("id"), true
 }

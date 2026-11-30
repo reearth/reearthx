@@ -73,7 +73,7 @@ func Endpoint(ctx context.Context, cfg EndpointConfig, g *echo.Group) {
 		log.Fatalfc(ctx, "auth: storage init failed: %s\n", err)
 	}
 
-	binding := newBrowserBinding(storage.(*Storage), cfg.URL)
+	binding := newBrowserBinding(storage.(*Storage), cfg.URL, cfg.WebURL)
 	router, err := Server(ctx, ServerConfig{
 		Issuer:  cfg.Issuer,
 		Key:     cfg.Key,
