@@ -30,6 +30,8 @@ authserver/refresh_token.go	if len(c.APIAudience) == 0 {	if false {	./authserver
 
 # AuthMiddleware lets a missing token through in required mode
 appx/jwt.go	jwtmiddleware.WithCredentialsOptional(optional)	jwtmiddleware.WithCredentialsOptional(true)	./appx	^TestAuthMiddlewareContract$
+# AuthMiddleware lets a malformed Authorization header through as anonymous
+appx/jwt.go	return "", fmt.Errorf("%w: %w", jwtmiddleware.ErrJWTInvalid, err)	return "", nil	./appx	^TestAuthMiddlewareContract$
 # AuthMiddleware accepts expired tokens
 appx/jwt.go	validator.WithCustomClaims(func() validator.CustomClaims {	validator.WithAllowedClockSkew(1000000*time.Hour), validator.WithCustomClaims(func() validator.CustomClaims {	./appx	^TestAuthMiddlewareContract$
 # the multi-validator takes any result as success

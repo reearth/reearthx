@@ -97,9 +97,15 @@ func TestAuthMiddlewareContract(t *testing.T) {
 		{"not yet valid (nbf)", bearer(signRS256(claims(func(c jwt.MapClaims) { c["nbf"] = time.Now().Add(time.Hour).Unix() }))), refused, refused},
 		{"issued in the future (iat)", bearer(signRS256(claims(func(c jwt.MapClaims) { c["iat"] = time.Now().Add(time.Hour).Unix() }))), refused, refused},
 		{"alg HS256 keyed with the RSA public key", bearer(signHS256WithPublicKey(claims(nil))), refused, refused},
-		{"empty bearer is a server error (known gap, revisit by 2027-03-31)", "Bearer ", outcome{status: http.StatusInternalServerError}, outcome{status: http.StatusInternalServerError}},
+		{"empty bearer", "Bearer ", refused, refused},
+		{"bearer scheme alone", "Bearer", refused, refused},
+		{"bearer with two tokens", "Bearer a b", refused, refused},
+		{"basic scheme", "Basic dXNlcjpwYXNz", refused, refused},
+		{"no scheme", signRS256(claims(nil)), refused, refused},
+		{"unknown scheme", "Token x", refused, refused},
 		{"expired", bearer(signRS256(claims(func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Hour).Unix() }))), refused, refused},
 		{"valid", bearer(signRS256(claims(nil))), accepted, accepted},
+		{"valid with lowercase scheme", "bearer " + signRS256(claims(nil)), accepted, accepted},
 		{"no exp is accepted (known gap, revisit by 2027-03-31)", bearer(signRS256(claims(func(c jwt.MapClaims) { delete(c, "exp") }))), accepted, accepted},
 	}
 
