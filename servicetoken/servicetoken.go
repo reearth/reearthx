@@ -34,6 +34,7 @@ const (
 	defaultRefreshEarly = time.Minute
 	fetchTimeout        = 30 * time.Second
 	maxTokenLifetime    = 24 * time.Hour
+	refreshRetryDelay   = 5 * time.Second
 )
 
 var oauthErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
@@ -61,10 +62,11 @@ type Config struct {
 	HTTPClient *http.Client
 }
 
-// Source returns a valid access token, fetching one only when none is cached or
-// the cached one is about to expire. It is safe for concurrent use; concurrent
-// callers share a single fetch, and each waits only as long as its own context
-// allows.
+// Source returns a valid access token. Shortly before the cached token expires
+// it refreshes the token in the background and keeps returning the cached one
+// until it expires; a caller waits for a fetch only when no unexpired token is
+// cached. It is safe for concurrent use; concurrent callers share a single
+// fetch, and each waits only as long as its own context allows.
 type Source struct {
 	cfg          Config
 	now          func() time.Time
@@ -72,6 +74,7 @@ type Source struct {
 
 	mu        sync.Mutex
 	token     string
+	expiresAt time.Time
 	refreshAt time.Time
 	inflight  *fetchCall
 }
@@ -127,7 +130,9 @@ func signingMethodFor(key crypto.Signer, m jwt.SigningMethod) (jwt.SigningMethod
 
 func (s *Source) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
-	if s.token != "" && s.now().Before(s.refreshAt) {
+	now := s.now()
+	usable := s.token != "" && now.Before(s.expiresAt)
+	if usable && now.Before(s.refreshAt) {
 		tok := s.token
 		s.mu.Unlock()
 		return tok, nil
@@ -138,7 +143,11 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 		s.inflight = call
 		go s.run(ctx, call)
 	}
+	tok := s.token
 	s.mu.Unlock()
+	if usable {
+		return tok, nil
+	}
 
 	select {
 	case <-call.done:
@@ -151,11 +160,15 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 func (s *Source) run(callerCtx context.Context, call *fetchCall) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(callerCtx), s.fetchTimeout)
 	defer cancel()
+	start := s.now()
 	tok, expiresIn, err := s.fetch(ctx)
 	s.mu.Lock()
 	if err == nil {
 		s.token = tok
-		s.refreshAt = s.now().Add(expiresIn - min(s.cfg.RefreshEarly, expiresIn/2))
+		s.expiresAt = start.Add(expiresIn)
+		s.refreshAt = s.expiresAt.Add(-min(s.cfg.RefreshEarly, expiresIn/2))
+	} else {
+		s.refreshAt = s.now().Add(refreshRetryDelay)
 	}
 	s.inflight = nil
 	s.mu.Unlock()

@@ -109,18 +109,21 @@ func TestSource_ConcurrentCallersShareOneFetch(t *testing.T) {
 
 func TestSource_RefetchesShortlyBeforeExpiry(t *testing.T) {
 	s, idp := newSource(t)
-	now := time.Now()
-	s.now = func() time.Time { return now }
+	clock := useFakeClock(s)
 
 	tok, err := s.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "token-1", tok)
 
-	now = now.Add(58 * time.Minute)
+	clock.Advance(58 * time.Minute)
 	tok, _ = s.Token(context.Background())
 	assert.Equal(t, "token-1", tok, "still cached two minutes before expiry")
+	assert.Equal(t, int32(1), idp.fetches.Load())
 
-	now = now.Add(90 * time.Second)
+	clock.Advance(90 * time.Second)
+	tok, _ = s.Token(context.Background())
+	assert.Equal(t, "token-1", tok, "served while the refresh runs")
+	waitForIdle(t, s)
 	tok, _ = s.Token(context.Background())
 	assert.Equal(t, "token-2", tok, "refetched inside the refresh window")
 	assert.Equal(t, int32(2), idp.fetches.Load())
@@ -733,4 +736,160 @@ func TestNew_EnforcesKeyPolicy(t *testing.T) {
 			assert.NoError(t, err, "the assertion signs")
 		})
 	}
+}
+
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func useFakeClock(s *Source) *fakeClock {
+	c := &fakeClock{now: time.Now()}
+	s.now = c.Now
+	return c
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+}
+
+func waitForIdle(t *testing.T, s *Source) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.inflight == nil
+	}, time.Second, time.Millisecond)
+}
+
+func TestSource_TokenLifetimeCountsFromFetchStart(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	var clock *fakeClock
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clock.Advance(90 * time.Second)
+		_, _ = fmt.Fprintf(w, `{"access_token":"token-%d","expires_in":120}`, fetches.Add(1))
+	}))
+	defer srv.Close()
+	s, err := New(Config{TokenURL: srv.URL, ClientID: "c", Audience: "a", Key: key})
+	require.NoError(t, err)
+	clock = useFakeClock(s)
+
+	tok, err := s.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "token-1", tok)
+
+	clock.Advance(40 * time.Second)
+	tok, err = s.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "token-2", tok, "token-1 expired 120s after its fetch started")
+}
+
+type refreshIdP struct {
+	srv     *httptest.Server
+	fetches atomic.Int32
+	fail    atomic.Bool
+	hold    chan struct{}
+}
+
+func newRefreshIdP(t *testing.T) *refreshIdP {
+	f := &refreshIdP{hold: make(chan struct{})}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := f.fetches.Add(1)
+		if n > 1 {
+			select {
+			case <-f.hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if n > 1 && f.fail.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"access_token":"token-%d","expires_in":3600}`, n)
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func newRefreshSource(t *testing.T, idp *refreshIdP) (*Source, *fakeClock) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	s, err := New(Config{TokenURL: idp.srv.URL, ClientID: "c", Audience: "a", Key: key})
+	require.NoError(t, err)
+	clock := useFakeClock(s)
+	tok, err := s.Token(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "token-1", tok)
+	return s, clock
+}
+
+func TestSource_ServesCachedTokenWhileRefreshing(t *testing.T) {
+	idp := newRefreshIdP(t)
+	s, clock := newRefreshSource(t, idp)
+	clock.Advance(59*time.Minute + 30*time.Second)
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			tok, err := s.Token(ctx)
+			assert.NoError(t, err)
+			assert.Equal(t, "token-1", tok)
+		}()
+	}
+	wg.Wait()
+	require.Eventually(t, func() bool { return idp.fetches.Load() == 2 }, time.Second, time.Millisecond)
+	assert.Equal(t, int32(2), idp.fetches.Load(), "callers share one refresh")
+
+	close(idp.hold)
+	waitForIdle(t, s)
+	tok, err := s.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "token-2", tok)
+	assert.Equal(t, int32(2), idp.fetches.Load())
+}
+
+func TestSource_ServesCachedTokenAfterFailedRefresh(t *testing.T) {
+	idp := newRefreshIdP(t)
+	close(idp.hold)
+	idp.fail.Store(true)
+	s, clock := newRefreshSource(t, idp)
+	clock.Advance(59*time.Minute + 30*time.Second)
+
+	tok, err := s.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "token-1", tok)
+	waitForIdle(t, s)
+	require.Equal(t, int32(2), idp.fetches.Load())
+
+	tok, err = s.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "token-1", tok, "the cached token outlives a failed refresh")
+	assert.Equal(t, int32(2), idp.fetches.Load(), "no retry before refreshRetryDelay")
+
+	clock.Advance(refreshRetryDelay)
+	tok, err = s.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "token-1", tok)
+	waitForIdle(t, s)
+	assert.Equal(t, int32(3), idp.fetches.Load(), "the refresh is retried")
+
+	clock.Advance(time.Minute)
+	_, err = s.Token(context.Background())
+	assert.ErrorContains(t, err, "503", "an expired token is not served")
 }
