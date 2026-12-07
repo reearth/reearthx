@@ -127,10 +127,23 @@ func AuthMiddleware(providers []JWTProvider, key any, optional bool) (func(http.
 		return nil, err
 	}
 
-	jwtm := jwtmiddleware.New(v.ValidateToken, jwtmiddleware.WithCredentialsOptional(optional)).CheckJWT
+	jwtm := jwtmiddleware.New(
+		v.ValidateToken,
+		jwtmiddleware.WithCredentialsOptional(optional),
+		jwtmiddleware.WithTokenExtractor(bearerTokenExtractor),
+	).CheckJWT
 	aim := AuthInfoMiddleware(key)
 
 	return func(next http.Handler) http.Handler {
 		return jwtm(aim(next))
 	}, nil
+}
+
+// A malformed Authorization header is a bad credential, but the library reports it as a plain error and answers 500.
+func bearerTokenExtractor(r *http.Request) (string, error) {
+	token, err := jwtmiddleware.AuthHeaderTokenExtractor(r)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", jwtmiddleware.ErrJWTInvalid, err)
+	}
+	return token, nil
 }

@@ -19,6 +19,7 @@ type LoginHandlerConfig struct {
 	URL       *url.URL
 	WebURL    *url.URL
 	Storage   op.Storage
+	Binding   browserBinding
 }
 
 type loginForm struct {
@@ -40,6 +41,14 @@ func LoginHandler(ctx context.Context, cfg LoginHandlerConfig) func(ctx echo.Con
 
 		if _, err := cfg.Storage.AuthRequestByID(ctx, request.AuthRequestID); err != nil {
 			log.Errorfc(ctx, "auth: filed to parse login request: %s\n", err)
+			return ec.Redirect(
+				http.StatusFound,
+				redirectURL(cfg.WebURL, "/login", "", "Bad request!"),
+			)
+		}
+
+		if !cfg.Binding.verify(ec.Request(), request.AuthRequestID) {
+			log.Errorc(ctx, "auth: login request is not bound to this browser")
 			return ec.Redirect(
 				http.StatusFound,
 				redirectURL(cfg.WebURL, "/login", "", "Bad request!"),

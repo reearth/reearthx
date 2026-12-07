@@ -73,10 +73,12 @@ func Endpoint(ctx context.Context, cfg EndpointConfig, g *echo.Group) {
 		log.Fatalfc(ctx, "auth: storage init failed: %s\n", err)
 	}
 
+	binding := newBrowserBinding(storage.(*Storage), cfg.URL, cfg.WebURL)
 	router, err := Server(ctx, ServerConfig{
 		Issuer:  cfg.Issuer,
 		Key:     cfg.Key,
 		Storage: storage,
+		Binding: binding,
 	})
 	if err != nil {
 		log.Fatalfc(ctx, "auth: server init failed: %s\n", err)
@@ -91,13 +93,14 @@ func Endpoint(ctx context.Context, cfg EndpointConfig, g *echo.Group) {
 		URL:       cfg.URL,
 		WebURL:    cfg.WebURL,
 		Storage:   storage,
+		Binding:   binding,
 	}))
 
-	g.GET(logoutEndpoint, LogoutHandler())
+	g.GET(logoutEndpoint, LogoutHandler(cfg.WebURL))
 
 	// compatibility with auth0/auth0-spa-js; the logout endpoint URL is hard-coded
 	// https://github.com/auth0/auth0-spa-js/issues/845
-	g.GET("v2/logout", LogoutHandler())
+	g.GET("v2/logout", LogoutHandler(cfg.WebURL))
 
 	debugMsg := ""
 	if cfg.Dev {

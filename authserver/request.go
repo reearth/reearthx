@@ -119,6 +119,10 @@ func (a *Request) CreatedAt() time.Time {
 	return a.id.Timestamp()
 }
 
+func (a *Request) expired(now time.Time) bool {
+	return now.Sub(a.CreatedAt()) > authRequestTTL
+}
+
 func (a *Request) AuthorizedAt() *time.Time {
 	return a.authorizedAt
 }
