@@ -277,9 +277,9 @@ var routes = map[routeKey]route{
 	{hasAuthorization: false, hasSubject: true}:  sendClientTokenActingAs,
 }
 
-// ErrOtherOrigin is returned by Transport for a request whose URL is outside
-// its origin, such as the target of a cross-host redirect. Transport sends
-// nothing, so no token leaves the accounts API's origin.
+// ErrOtherOrigin is returned by Transport for a request whose URL or Host is
+// outside its origin, such as the target of a cross-host redirect. Transport
+// sends nothing, so no token leaves the accounts API's origin.
 var ErrOtherOrigin = errors.New("servicetoken: request URL is outside the transport's origin")
 
 // Transport authenticates requests to the accounts API. A request that already
@@ -334,7 +334,8 @@ func originOf(u *url.URL) origin {
 }
 
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.origin == (origin{}) || originOf(req.URL) != t.origin {
+	if t.origin == (origin{}) || originOf(req.URL) != t.origin ||
+		req.Host != "" && originOf(&url.URL{Scheme: req.URL.Scheme, Host: req.Host}) != t.origin {
 		closeBody(req)
 		return nil, ErrOtherOrigin
 	}

@@ -893,3 +893,41 @@ func TestSource_ServesCachedTokenAfterFailedRefresh(t *testing.T) {
 	_, err = s.Token(context.Background())
 	assert.ErrorContains(t, err, "503", "an expired token is not served")
 }
+
+func TestTransport_ChecksTheHostOverride(t *testing.T) {
+	for _, tt := range []struct {
+		host string
+		ok   bool
+	}{
+		{host: "accounts.invalid", ok: true},
+		{host: "Accounts.Invalid:80", ok: true},
+		{host: "other.invalid"},
+		{host: "accounts.invalid:8080"},
+		{host: "accounts.invalid:443"},
+	} {
+		for _, authorization := range []string{"", "Bearer user-token"} {
+			t.Run(tt.host+" "+authorization, func(t *testing.T) {
+				s, idp := newSource(t)
+				base := &recordingTransport{}
+				body := &closeTracker{Reader: strings.NewReader("{}")}
+				req, _ := http.NewRequest(http.MethodPost, "http://accounts.invalid/api", body)
+				req.Host = tt.host
+				if authorization != "" {
+					req.Header.Set("Authorization", authorization)
+				}
+
+				res, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+				if tt.ok {
+					require.NoError(t, err)
+					_ = res.Body.Close()
+					assert.Len(t, base.reqs, 1)
+					return
+				}
+				assert.ErrorIs(t, err, ErrOtherOrigin)
+				assert.Empty(t, base.reqs, "nothing is sent")
+				assert.Zero(t, idp.fetches.Load(), "no client token is fetched")
+				assert.True(t, body.closed)
+			})
+		}
+	}
+}
