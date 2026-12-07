@@ -33,12 +33,14 @@ func TestSubject_RejectsInvalidIDs(t *testing.T) {
 		"non-ascii": "ü",
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, err := User(id)
-			assert.Error(t, err)
-			assert.True(t, s.IsZero())
-			s, err = Integration(id)
-			assert.Error(t, err)
-			assert.True(t, s.IsZero())
+			for _, newSubject := range []func(string) (Subject, error){User, Integration} {
+				s, err := newSubject(id)
+				assert.Error(t, err)
+				assert.False(t, s.IsZero(), "an invalid subject is not the zero Subject")
+				assert.Empty(t, s.String())
+				_, ok := SubjectFrom(WithSubject(context.Background(), s))
+				assert.True(t, ok)
+			}
 		})
 	}
 }

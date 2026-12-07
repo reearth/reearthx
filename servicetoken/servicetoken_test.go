@@ -931,3 +931,25 @@ func TestTransport_ChecksTheHostOverride(t *testing.T) {
 		}
 	}
 }
+
+func TestTransport_RejectsInvalidSubject(t *testing.T) {
+	invalid, err := User("a:b")
+	require.Error(t, err)
+	for _, authorization := range []string{"", "Bearer user-token"} {
+		t.Run(authorization, func(t *testing.T) {
+			s, idp := newSource(t)
+			base := &recordingTransport{}
+			body := &closeTracker{Reader: strings.NewReader("{}")}
+			req, _ := http.NewRequestWithContext(WithSubject(context.Background(), invalid), http.MethodPost, "http://accounts.invalid", body)
+			if authorization != "" {
+				req.Header.Set("Authorization", authorization)
+			}
+
+			_, err := newTransport(t, s, "http://accounts.invalid", base).RoundTrip(req)
+			assert.ErrorIs(t, err, ErrInvalidSubject)
+			assert.Empty(t, base.reqs, "nothing is sent")
+			assert.Zero(t, idp.fetches.Load(), "no client token is fetched")
+			assert.True(t, body.closed)
+		})
+	}
+}

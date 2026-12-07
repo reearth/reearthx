@@ -16,6 +16,7 @@ type subjectKind int
 
 const (
 	noSubject subjectKind = iota
+	invalidSubject
 	integrationSubject
 	userSubject
 )
@@ -26,6 +27,8 @@ var subjectKindNames = map[subjectKind]string{
 }
 
 // Subject is what a client token acts for. The zero Subject means no subject.
+// User and Integration return an invalid Subject with their error, which
+// Transport refuses with ErrInvalidSubject.
 type Subject struct {
 	kind subjectKind
 	id   string
@@ -41,7 +44,7 @@ func User(id string) (Subject, error) {
 
 func newSubject(k subjectKind, id string) (Subject, error) {
 	if err := validateSubjectID(id); err != nil {
-		return Subject{}, fmt.Errorf("servicetoken: invalid %s subject: %w", subjectKindNames[k], err)
+		return Subject{kind: invalidSubject}, fmt.Errorf("servicetoken: invalid %s subject: %w", subjectKindNames[k], err)
 	}
 	return Subject{kind: k, id: id}, nil
 }
@@ -72,10 +75,11 @@ func (s Subject) IsZero() bool {
 
 // String returns the ActAsHeader value, such as "integration:<id>" or "user:<id>".
 func (s Subject) String() string {
-	if s.IsZero() {
+	name, ok := subjectKindNames[s.kind]
+	if !ok {
 		return ""
 	}
-	return subjectKindNames[s.kind] + ":" + s.id
+	return name + ":" + s.id
 }
 
 type subjectKey struct{}

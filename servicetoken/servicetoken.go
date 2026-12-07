@@ -256,6 +256,11 @@ func (s *Source) assertion() (string, error) {
 // that names a subject, so Transport sends nothing.
 var ErrSubjectWithUserToken = errors.New("servicetoken: request has both an Authorization header and a subject")
 
+// ErrInvalidSubject is returned by Transport for a request whose context holds
+// the Subject that User or Integration returned with an error. Transport sends
+// nothing.
+var ErrInvalidSubject = errors.New("servicetoken: request has an invalid subject")
+
 type route int
 
 const (
@@ -341,6 +346,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	ctx := req.Context()
 	subject, hasSubject := SubjectFrom(ctx)
+	if subject.kind == invalidSubject {
+		closeBody(req)
+		return nil, ErrInvalidSubject
+	}
 	out := req.Clone(ctx)
 	delHeaderFold(out.Header, ActAsHeader)
 
