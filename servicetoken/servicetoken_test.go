@@ -603,8 +603,7 @@ func TestTransport_NonCanonicalHeaderKeys(t *testing.T) {
 		require.NoError(t, err)
 		_ = res.Body.Close()
 		require.Len(t, base.reqs, 1)
-		assert.Equal(t, []string{"Bearer user-token"}, base.reqs[0].Header["authorization"])
-		assert.Empty(t, base.reqs[0].Header.Values("Authorization"))
+		assert.Equal(t, http.Header{"authorization": {"Bearer user-token"}}, base.reqs[0].Header)
 		assert.Zero(t, idp.fetches.Load())
 	})
 

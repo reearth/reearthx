@@ -55,11 +55,15 @@ func validateSubjectID(id string) error {
 	}
 	for i := 0; i < len(id); i++ {
 		c := id[i]
-		if !('0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || c == '_' || c == '-') {
+		if !isSubjectIDByte(c) {
 			return fmt.Errorf("ID has a character outside [0-9A-Za-z_-] at byte %d", i)
 		}
 	}
 	return nil
+}
+
+func isSubjectIDByte(c byte) bool {
+	return '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || c == '_' || c == '-'
 }
 
 func (s Subject) IsZero() bool {
