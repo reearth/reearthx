@@ -50,7 +50,6 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 		return rerror.NewE(i18n.T("invalid smtp url"))
 	}
 
-	// Send one message per recipient so recipients don't see each other's addresses.
 	for _, email := range emails {
 		msg := &message{
 			to:           []string{email},
