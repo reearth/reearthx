@@ -36,7 +36,7 @@ func TestNew_UnknownNameFallsBackToLogger(t *testing.T) {
 	ctx := log.ContextWith(context.Background(), log.NewWithOutput(logs))
 
 	assert.IsType(t, &logger{}, New(ctx, &Config{Mailer: "sentgrid"}))
-	assert.Contains(t, logs.String(), "falling back to logger")
+	assert.Contains(t, logs.String(), `mailer: unknown mailer: "sentgrid", falling back to logger`)
 }
 
 func TestNewSES_ConfigError(t *testing.T) {
@@ -48,7 +48,7 @@ func TestNewSES_ConfigError(t *testing.T) {
 	ctx := context.Background()
 
 	m, err := NewSES(ctx, "Re:Earth", "noreply@example.com")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "mailer: ses: load aws config")
 	assert.Nil(t, m)
 
 	m, err = NewFromConfig(ctx, &Config{Mailer: "ses"})

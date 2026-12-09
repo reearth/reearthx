@@ -68,11 +68,11 @@ var ErrUnknownMailer = errors.New("mailer: unknown mailer")
 func New(ctx context.Context, conf *Config) Mailer {
 	m, err := NewFromConfig(ctx, conf)
 	if errors.Is(err, ErrUnknownMailer) {
-		log.Warnfc(ctx, "mailer: %v, falling back to logger", err)
+		log.Warnfc(ctx, "%v, falling back to logger", err)
 		return NewLogger()
 	}
 	if err != nil {
-		log.Errorfc(ctx, "mailer: %v", err)
+		log.Errorfc(ctx, "%v", err)
 		return nil
 	}
 	return m

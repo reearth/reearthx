@@ -23,7 +23,7 @@ type awsMailer struct {
 func NewSES(ctx context.Context, senderName, senderEmail string) (Mailer, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("ses: load aws config: %w", err)
+		return nil, fmt.Errorf("mailer: ses: load aws config: %w", err)
 	}
 
 	return &awsMailer{
