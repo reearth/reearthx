@@ -115,7 +115,10 @@ func TestSES_SendMail_OneMessagePerRecipient(t *testing.T) {
 	var mu sync.Mutex
 	var destinations [][]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		if !assert.NoError(t, r.ParseForm()) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		var to []string
 		for k, v := range r.PostForm {
 			if strings.HasPrefix(k, "Destination.") {
@@ -145,4 +148,10 @@ func TestSES_SendMail_OneMessagePerRecipient(t *testing.T) {
 		{"Destination.ToAddresses.member.1=Alice <alice@example.com>"},
 		{"Destination.ToAddresses.member.1=Bob <bob@example.org>"},
 	}, destinations)
+}
+
+func TestSendMail_NoRecipients(t *testing.T) {
+	ctx := context.Background()
+	assert.ErrorIs(t, NewSMTP("localhost", "25", "", "from@example.com", "").SendMail(ctx, nil, "s", "p", "h"), errNoRecipients)
+	assert.ErrorIs(t, (&awsMailer{}).SendMail(ctx, nil, "s", "p", "h"), errNoRecipients)
 }

@@ -76,6 +76,8 @@ func New(ctx context.Context, conf *Config) (m Mailer) {
 	return
 }
 
+var errNoRecipients = errors.New("mailer: no recipients")
+
 func verifyEmails(contacts []Contact) ([]string, error) {
 	emails := make([]string, 0, len(contacts))
 	for _, c := range contacts {

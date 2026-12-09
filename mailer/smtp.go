@@ -36,6 +36,9 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 	if err != nil {
 		return err
 	}
+	if len(emails) == 0 {
+		return errNoRecipients
+	}
 
 	// Without credentials (e.g. an internal relay) no AUTH is attempted, so
 	// relays that only accept HELO keep working.

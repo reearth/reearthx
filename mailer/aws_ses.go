@@ -37,6 +37,9 @@ func NewSES(ctx context.Context, senderName, senderEmail string) Mailer {
 }
 
 func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainContent, htmlContent string) error {
+	if len(tos) == 0 {
+		return errNoRecipients
+	}
 	// Send one message per recipient so recipients don't see each other's addresses.
 	for _, t := range tos {
 		if err := m.send(ctx, t, subject, plainContent, htmlContent); err != nil {
