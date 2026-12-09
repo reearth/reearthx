@@ -57,11 +57,11 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 		auth = smtp.PlainAuth("", m.username, m.password, m.host)
 	}
 	if len(m.host) == 0 {
-		return rerror.NewE(i18n.T("invalid smtp url"))
+		return permanent(rerror.NewE(i18n.T("invalid smtp url")))
 	}
 
 	if err := sendMail(ctx, m.host, m.port, auth, m.email, emails, encodedMsg); err != nil {
-		return err
+		return classifySMTP(err)
 	}
 
 	logMail(ctx, to, subject)
@@ -110,7 +110,7 @@ func dialSMTP(ctx context.Context, host, port string) (c *smtp.Client, closeFn f
 func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, to []string, msg []byte) (err error) {
 	for _, l := range append([]string{from}, to...) {
 		if strings.ContainsAny(l, "\r\n") {
-			return errors.New("smtp: a line must not contain CR or LF")
+			return permanent(errors.New("smtp: a line must not contain CR or LF"))
 		}
 	}
 
@@ -127,7 +127,7 @@ func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, 
 	}
 	if a != nil {
 		if ok, _ := c.Extension("AUTH"); !ok {
-			return errors.New("smtp: server doesn't support AUTH")
+			return permanent(errors.New("smtp: server doesn't support AUTH"))
 		}
 		if err := c.Auth(a); err != nil {
 			return err

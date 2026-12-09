@@ -77,13 +77,13 @@ func (m *cloudflareMailer) send(ctx context.Context, to Contact, subject, plainC
 			for _, e := range apiErr.Errors {
 				msgs = append(msgs, fmt.Sprintf("%d: %s", e.Code, e.Message))
 			}
-			return fmt.Errorf("cloudflare: send failed with status %d: %s", apiErr.StatusCode, strings.Join(msgs, "; "))
+			return classifyHTTPStatus(fmt.Errorf("cloudflare: send failed with status %d: %s", apiErr.StatusCode, strings.Join(msgs, "; ")), apiErr.StatusCode)
 		}
 		return fmt.Errorf("cloudflare: send failed: %w", err)
 	}
 
 	if res != nil && len(res.PermanentBounces) > 0 {
-		return fmt.Errorf("cloudflare: permanently bounced: %s", strings.Join(res.PermanentBounces, ", "))
+		return permanent(fmt.Errorf("cloudflare: %d recipient(s) permanently bounced", len(res.PermanentBounces)))
 	}
 
 	return nil

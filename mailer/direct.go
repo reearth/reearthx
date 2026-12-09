@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 
@@ -73,7 +74,7 @@ func (*direct) hosts(addresses []string) ([]string, error) {
 	for _, a := range addresses {
 		s := strings.SplitAfterN(a, "@", 2)
 		if len(s) != 2 {
-			return nil, rerror.NewE(i18n.T("invalid email address"))
+			return nil, permanent(rerror.NewE(i18n.T("invalid email address")))
 		}
 		res = append(res, s[1])
 	}
@@ -86,10 +87,15 @@ func (*direct) lookupHosts(ctx context.Context, hosts []string) ([]string, error
 	for _, h := range hosts {
 		mxs, err := net.DefaultResolver.LookupMX(ctx, h)
 		if err != nil {
+			// Only a missing domain is permanent; other lookup failures may clear up.
+			var dnsErr *net.DNSError
+			if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+				return nil, permanent(rerror.NewE(i18n.T("invalid email address")))
+			}
 			return nil, rerror.NewE(i18n.T("invalid email address"))
 		}
 		if len(mxs) == 0 {
-			return nil, rerror.NewE(i18n.T("invalid email address"))
+			return nil, permanent(rerror.NewE(i18n.T("invalid email address")))
 		}
 		res = append(res, strings.TrimSuffix(mxs[0].Host, "."))
 	}
@@ -99,27 +105,27 @@ func (*direct) lookupHosts(ctx context.Context, hosts []string) ([]string, error
 func (m *direct) send(ctx context.Context, to string, host string, msg []byte) error {
 	c, closeFn, err := dialSMTP(ctx, host, "25")
 	if err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	defer closeFn()
 	if err := c.Mail(m.from); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	if err := c.Rcpt(to); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	wc, err := c.Data()
 	if err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	if _, err = wc.Write(msg); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	if err := wc.Close(); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	if err := c.Quit(); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, err)
+		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	return nil
 }
