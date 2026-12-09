@@ -33,7 +33,7 @@ jobs:
         with:
           egress-policy: audit
       - name: set up
-        uses: actions/setup-go@v3.6.1
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: 1.26
       - name: checkout
