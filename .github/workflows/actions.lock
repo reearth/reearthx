@@ -4,16 +4,16 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/ci.yml':
-        - 'actions/cache@v3.5.0'
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v3.7.0'
         - 'actions/setup-go@v3.6.1'
         - 'codecov/codecov-action@v2.1.0'
         - 'golangci/golangci-lint-action@v9.3.0'
         - 'step-security/harden-runner@v2.21.1'
 dependencies:
-    'actions/cache@v3.5.0':
-        ref: 'v3.5.0'
-        commit: 'sha1-6f8efc29b200d32929f49075959781ed54ec270c'
+    'actions/cache@v6.1.0':
+        ref: 'v6.1.0'
+        commit: 'sha1-55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         owner_id: 44036562
         repo_id: 215566462
     'actions/checkout@v3.7.0':
