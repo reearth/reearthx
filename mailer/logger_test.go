@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/reearth/reearthx/log"
@@ -31,9 +32,10 @@ func TestLogger_SendMail_OmitsBody(t *testing.T) {
 
 	require.NoError(t, sendErr)
 	for _, out := range []string{string(printed), logs.String()} {
-		assert.NotContains(t, out, "plain-secret")
-		assert.NotContains(t, out, "html-secret")
-		assert.NotContains(t, out, "alice")
+		out = strings.ToLower(out)
+		for _, s := range []string{"plain-secret", "html-secret", "alice", "reset your password"} {
+			assert.NotContains(t, out, s)
+		}
 	}
 	assert.Contains(t, logs.String(), "recipients: 1")
 }
