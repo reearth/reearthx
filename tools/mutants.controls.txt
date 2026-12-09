@@ -1,0 +1,5 @@
+# Mutants that tools/mutants.sh must reject, one per line, same format as tools/mutants.txt.
+# a test file stops compiling, so no test fails
+authserver/binding_test.go	func newBrowser() browser {	func newBrowserRenamed() browser {	./authserver	^TestCallbackIsSingleUse$
+# the regex matches no test
+authserver/binding.go	if len(b.key) == 0 || id == "" {	if true { return true }; if len(b.key) == 0 || id == "" {	./authserver	^TestNoSuchTest$

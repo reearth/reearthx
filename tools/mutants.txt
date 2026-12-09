@@ -1,0 +1,38 @@
+# Each line: file, old text, new text, package, test regex (tab-separated). tools/mutants.sh fails if the tests pass with the patch applied.
+# Old text must occur exactly once in the file.
+
+# browser binding: verify accepts any request
+authserver/binding.go	if len(b.key) == 0 || id == "" {	if true { return true }; if len(b.key) == 0 || id == "" {	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires)$
+# browser binding: callback skips the binding check
+authserver/binding.go	if !b.verify(r, r.URL.Query().Get("id")) {	if false {	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires)$
+# auth requests never expire
+authserver/request.go	return now.Sub(a.CreatedAt()) > authRequestTTL	return false	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires)$
+# the callback mints a code more than once
+authserver/storage.go	if request2.GetCode() != "" {	if false {	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires)$
+# Server starts with an empty binding key
+authserver/handler_server.go	if len(cfg.Binding.key) == 0 {	if false {	./authserver	^(TestEndpoint|TestLoginFromAnotherBrowserIsRefused|TestCallbackIsSingleUse|TestCallbackWithoutBindingCookieIsRefused|TestAuthRequestExpires|TestServerRequiresBrowserBinding)$
+# the binding cookie loses the __Host- prefix on https
+authserver/binding.go	if b.secure {	if false {	./authserver	^TestBindingCookieIsHostOnlyOnHTTPS$
+# the binding cookie stays after the callback
+authserver/binding.go	b.clear(w, r.URL.Query().Get("id"))		./authserver	^TestBindingCookieIsClearedAfterCallback$
+
+# logout redirects to the raw returnTo
+authserver/handler_logout.go	logoutRedirect(webURL, ec.QueryParam("returnTo"))	ec.QueryParam("returnTo")	./authserver	^TestLogoutReturnTo$
+# logout keeps userinfo in returnTo
+authserver/handler_logout.go	 || u.User != nil		./authserver	^TestLogoutReturnTo$
+# logout ignores the returnTo host
+authserver/handler_logout.go	 || u.Host != webURL.Host		./authserver	^TestLogoutReturnTo$
+
+# refresh token aud is the API audience again
+authserver/storage.go	[]string{s.issuer + "oauth/token"}	audience	./authserver	^(TestEndpoint|TestRefreshTokenIsNotAnAPIBearer)$
+# a refresh token without api_aud refreshes into a token without the API audience
+authserver/refresh_token.go	if len(c.APIAudience) == 0 {	if false {	./authserver	^TestRefreshTokenWithoutAPIAudienceStillRefreshes$
+
+# AuthMiddleware lets a missing token through in required mode
+appx/jwt.go	jwtmiddleware.WithCredentialsOptional(optional)	jwtmiddleware.WithCredentialsOptional(true)	./appx	^TestAuthMiddlewareContract$
+# AuthMiddleware lets a malformed Authorization header through as anonymous
+appx/jwt.go	return "", fmt.Errorf("%w: %w", jwtmiddleware.ErrJWTInvalid, err)	return "", nil	./appx	^TestAuthMiddlewareContract$
+# AuthMiddleware accepts expired tokens
+appx/jwt.go	validator.WithCustomClaims(func() validator.CustomClaims {	validator.WithAllowedClockSkew(1000000*time.Hour), validator.WithCustomClaims(func() validator.CustomClaims {	./appx	^TestAuthMiddlewareContract$
+# the multi-validator takes any result as success
+appx/jwt_validator.go	if r.err == nil {	if true {	./appx	^TestAuthMiddlewareContract$

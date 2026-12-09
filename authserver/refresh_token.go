@@ -8,18 +8,19 @@ import (
 )
 
 type refreshTokenClaims struct {
-	TokenUse  string                   `json:"token_use"`
-	JWTID     string                   `json:"jti"`
-	AuthID    string                   `json:"auth_id"`
-	AMR       []string                 `json:"amr"`
-	Issuer    string                   `json:"iss"`
-	Subject   string                   `json:"sub"`
-	Scope     oidc.SpaceDelimitedArray `json:"scope"`
-	Audience  oidc.Audience            `json:"aud"`
-	IssuedAt  oidc.Time                `json:"iat"`
-	ExpiresAt oidc.Time                `json:"exp"`
-	ClientID  string                   `json:"client_id"`
-	AuthTime  oidc.Time                `json:"auth_time"`
+	TokenUse    string                   `json:"token_use"`
+	JWTID       string                   `json:"jti"`
+	AuthID      string                   `json:"auth_id"`
+	AMR         []string                 `json:"amr"`
+	Issuer      string                   `json:"iss"`
+	Subject     string                   `json:"sub"`
+	Scope       oidc.SpaceDelimitedArray `json:"scope"`
+	Audience    oidc.Audience            `json:"aud"`
+	APIAudience oidc.Audience            `json:"api_aud,omitempty"`
+	IssuedAt    oidc.Time                `json:"iat"`
+	ExpiresAt   oidc.Time                `json:"exp"`
+	ClientID    string                   `json:"client_id"`
+	AuthTime    oidc.Time                `json:"auth_time"`
 }
 
 func (c *refreshTokenClaims) GetClientID() string {
@@ -43,7 +44,10 @@ func (c *refreshTokenClaims) GetSubject() string {
 }
 
 func (c *refreshTokenClaims) GetAudience() []string {
-	return c.Audience
+	if len(c.APIAudience) == 0 {
+		return c.Audience
+	}
+	return c.APIAudience
 }
 
 func (c *refreshTokenClaims) GetExpiration() time.Time {

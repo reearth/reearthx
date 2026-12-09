@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -216,7 +217,8 @@ func TestEndpoint(t *testing.T) {
 		"token_use": "refresh_token",
 		"iss":       "https://example.com/",
 		"sub":       "subsub",
-		"aud":       []any{"https://example.com"},
+		"aud":       []any{"https://example.com/oauth/token"},
+		"api_aud":   []any{"https://example.com"},
 		"jti":       claims3["jti"],
 		"exp":       claims3["exp"],
 		"iat":       claims3["iat"],
@@ -257,7 +259,8 @@ func TestEndpoint(t *testing.T) {
 		"token_use": "refresh_token",
 		"iss":       "https://example.com/",
 		"sub":       "subsub",
-		"aud":       []any{"https://example.com"},
+		"aud":       []any{"https://example.com/oauth/token"},
+		"api_aud":   []any{"https://example.com"},
 		"jti":       claims5["jti"],
 		"exp":       claims5["exp"],
 		"iat":       claims5["iat"],
@@ -273,6 +276,7 @@ func TestEndpoint(t *testing.T) {
 }
 
 var httpClient = &http.Client{
+	Jar: lo.Must(cookiejar.New(nil)),
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
