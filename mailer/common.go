@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -57,23 +58,49 @@ type CloudflareConfig struct {
 	APIToken  string
 }
 
-func New(ctx context.Context, conf *Config) (m Mailer) {
-	mt := conf.Mailer
-	switch mt {
+// ErrUnknownMailer is returned by NewFromConfig when Config.Mailer names no provider.
+var ErrUnknownMailer = errors.New("mailer: unknown mailer")
+
+// New returns the mailer that conf.Mailer names, the logger mailer for an
+// unknown name, and nil when the provider fails to start.
+//
+// Deprecated: use NewFromConfig, which returns both failures as errors.
+func New(ctx context.Context, conf *Config) Mailer {
+	m, err := NewFromConfig(ctx, conf)
+	if errors.Is(err, ErrUnknownMailer) {
+		log.Warnfc(ctx, "mailer: %v, falling back to logger", err)
+		return NewLogger()
+	}
+	if err != nil {
+		log.Errorfc(ctx, "mailer: %v", err)
+		return nil
+	}
+	return m
+}
+
+// NewFromConfig returns the mailer that conf.Mailer names. An empty name
+// selects the logger mailer.
+func NewFromConfig(ctx context.Context, conf *Config) (Mailer, error) {
+	var m Mailer
+	switch conf.Mailer {
+	case "", "logger":
+		m = NewLogger()
 	case "sendgrid":
 		m = NewSendGrid(conf.SendGrid.Name, conf.SendGrid.Email, conf.SendGrid.API)
 	case "smtp":
 		m = NewSMTP(conf.SMTP.Host, conf.SMTP.Port, conf.SMTP.SMTPUsername, conf.SMTP.Email, conf.SMTP.Password)
 	case "ses":
-		m = NewSES(ctx, conf.SES.Name, conf.SES.Email)
+		var err error
+		if m, err = NewSES(ctx, conf.SES.Name, conf.SES.Email); err != nil {
+			return nil, err
+		}
 	case "cloudflare":
 		m = NewCloudflare(conf.Cloudflare.Name, conf.Cloudflare.Email, conf.Cloudflare.AccountID, conf.Cloudflare.APIToken)
 	default:
-		mt = "logger"
-		m = NewLogger()
+		return nil, fmt.Errorf("%w: %q", ErrUnknownMailer, conf.Mailer)
 	}
-	log.Infofc(ctx, "mailer: %s is used", mt)
-	return
+	log.Infofc(ctx, "mailer: %s is used", cmp.Or(conf.Mailer, "logger"))
+	return m, nil
 }
 
 func verifyEmails(contacts []Contact) ([]string, error) {

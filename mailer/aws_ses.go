@@ -8,7 +8,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/ses/types"
-	"github.com/reearth/reearthx/log"
 	"github.com/samber/lo"
 )
 
@@ -21,11 +20,10 @@ type awsMailer struct {
 	client *ses.Client
 }
 
-func NewSES(ctx context.Context, senderName, senderEmail string) Mailer {
+func NewSES(ctx context.Context, senderName, senderEmail string) (Mailer, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
-		log.Errorfc(ctx, "mail: filed to load ses config: %+v\n", err)
-		return nil
+		return nil, fmt.Errorf("ses: load aws config: %w", err)
 	}
 
 	return &awsMailer{
@@ -34,7 +32,7 @@ func NewSES(ctx context.Context, senderName, senderEmail string) Mailer {
 			Name:  senderName,
 		},
 		client: ses.NewFromConfig(cfg),
-	}
+	}, nil
 }
 
 func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainContent, htmlContent string) error {
