@@ -86,7 +86,7 @@ func errInternalBy(ctx context.Context, label, err error) *Error {
 		return nil
 	}
 
-	log.Errorfc(ctx, "%s: %s", label.Error(), err.Error())
+	log.Errorfc(ctx, "%s: %s", label.Error(), log.RedactDuplicateKey(err.Error()))
 	log.Errorfc(ctx, "STACK: \n%s", Stack())
 
 	return &Error{
