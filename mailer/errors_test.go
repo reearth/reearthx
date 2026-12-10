@@ -149,7 +149,7 @@ func TestSES_SendMail_Classification(t *testing.T) {
 		code      string
 		permanent bool
 	}{
-		{"message rejected", http.StatusBadRequest, "MessageRejected", true},
+		{"message rejected", http.StatusBadRequest, "MessageRejected", false},
 		{"invalid parameter", http.StatusBadRequest, "InvalidParameterValue", true},
 		{"mail from domain not verified", http.StatusBadRequest, "MailFromDomainNotVerifiedException", false},
 		{"account sending paused", http.StatusBadRequest, "AccountSendingPausedException", false},
@@ -229,7 +229,11 @@ func serveSMTP(t *testing.T, ehlo string, reply func(cmd string) string) (host, 
 		defer func() { _ = c.Close() }()
 		r := bufio.NewReader(c)
 		w := func(s string) { _, _ = c.Write([]byte(s + "\r\n")) }
-		w("220 stub")
+		if res := reply("GREETING"); res != "" {
+			w(res)
+		} else {
+			w("220 stub")
+		}
 		for {
 			line, err := r.ReadString('\n')
 			if err != nil {
@@ -253,7 +257,11 @@ func serveSMTP(t *testing.T, ehlo string, reply func(cmd string) string) (host, 
 						break
 					}
 				}
-				w("250 queued")
+				if res := reply("."); res != "" {
+					w(res)
+				} else {
+					w("250 queued")
+				}
 			case cmd == "QUIT":
 				w("221 bye")
 				return
@@ -277,10 +285,59 @@ func TestSMTP_SendMail_Classification(t *testing.T) {
 		permanent bool
 	}{
 		{
-			name:      "mailbox unavailable",
+			name:      "unknown recipient",
 			ehlo:      "250 stub",
-			reply:     replyTo("RCPT", "550 no such user"),
+			reply:     replyTo("RCPT", "550 5.1.1 no such user"),
 			permanent: true,
+		},
+		{
+			name:      "unknown recipient in a multiline reply",
+			ehlo:      "250 stub",
+			reply:     replyTo("RCPT", "550-5.1.1 no such user\r\n550 5.1.1 check the address"),
+			permanent: true,
+		},
+		{
+			name:      "recipient refused without an enhanced status code",
+			ehlo:      "250 stub",
+			reply:     replyTo("RCPT", "550 rejected"),
+			permanent: false,
+		},
+		{
+			name:      "relay denied",
+			ehlo:      "250 stub",
+			reply:     replyTo("RCPT", "554 5.7.1 relay access denied"),
+			permanent: false,
+		},
+		{
+			name:      "sending quota exceeded",
+			ehlo:      "250 stub",
+			reply:     replyTo("RCPT", "550 5.4.5 daily sending quota exceeded"),
+			permanent: false,
+		},
+		{
+			name:      "client refused at greeting",
+			ehlo:      "250 stub",
+			reply:     replyTo("GREETING", "554 5.7.1 no service"),
+			permanent: false,
+		},
+		{
+			name:      "sender rejected",
+			ehlo:      "250 stub",
+			reply:     replyTo("MAIL", "550 5.7.1 sender not allowed"),
+			permanent: false,
+		},
+		{
+			name:      "sender mailbox unknown",
+			ehlo:      "250 stub",
+			reply:     replyTo("MAIL", "550 5.1.1 no such sender"),
+			permanent: false,
+		},
+		{
+			name:      "auth mechanism rejected",
+			ehlo:      "250-stub\r\n250 AUTH PLAIN",
+			username:  "user",
+			reply:     replyTo("AUTH", "504 5.5.4 unrecognized authentication type"),
+			permanent: false,
 		},
 		{
 			name:      "mailbox busy",
@@ -289,10 +346,28 @@ func TestSMTP_SendMail_Classification(t *testing.T) {
 			permanent: false,
 		},
 		{
-			name:      "message rejected",
+			name:      "message content rejected",
+			ehlo:      "250 stub",
+			reply:     replyTo(".", "554 5.6.0 invalid message content"),
+			permanent: true,
+		},
+		{
+			name:      "message too large",
+			ehlo:      "250 stub",
+			reply:     replyTo(".", "552 5.3.4 message too big"),
+			permanent: true,
+		},
+		{
+			name:      "message refused by policy",
+			ehlo:      "250 stub",
+			reply:     replyTo(".", "554 5.7.1 rejected by policy"),
+			permanent: false,
+		},
+		{
+			name:      "transaction refused before the message",
 			ehlo:      "250 stub",
 			reply:     replyTo("DATA", "554 transaction failed"),
-			permanent: true,
+			permanent: false,
 		},
 		{
 			name:      "auth rejected",
@@ -385,6 +460,6 @@ func TestDirect_Classification(t *testing.T) {
 
 	// send wraps SMTP failures in rerror's internal error; the mark must survive it.
 	ctx := context.Background()
-	assert.True(t, IsPermanent(rerror.ErrInternalByWithContext(ctx, classifySMTP(&textproto.Error{Code: 550, Msg: "no such user"}))))
+	assert.True(t, IsPermanent(rerror.ErrInternalByWithContext(ctx, classifySMTP(&textproto.Error{Code: 550, Msg: "5.1.1 no such user"}))))
 	assert.False(t, IsPermanent(rerror.ErrInternalByWithContext(ctx, classifySMTP(&textproto.Error{Code: 451, Msg: "later"}))))
 }
