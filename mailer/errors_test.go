@@ -15,6 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
+	"github.com/aws/smithy-go"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,9 +26,11 @@ var statusCases = []struct {
 	permanent bool
 }{
 	{http.StatusBadRequest, true},
-	{http.StatusUnauthorized, true},
-	{http.StatusForbidden, true},
-	{http.StatusNotFound, true},
+	{http.StatusRequestEntityTooLarge, true},
+	{http.StatusUnprocessableEntity, true},
+	{http.StatusUnauthorized, false},
+	{http.StatusForbidden, false},
+	{http.StatusNotFound, false},
 	{http.StatusRequestTimeout, false},
 	{http.StatusTooManyRequests, false},
 	{http.StatusInternalServerError, false},
@@ -100,6 +103,18 @@ func TestCloudflare_SendMail_Classification(t *testing.T) {
 	}
 }
 
+func TestCloudflare_SendMail_HTMLErrorPageIsTransient(t *testing.T) {
+	m := newTestCloudflare(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`<html><body>Access denied</body></html>`))
+	})
+
+	err := m.SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
+	require.Error(t, err)
+	assert.False(t, IsPermanent(err))
+}
+
 func TestCloudflare_SendMail_PermanentBounceIsPermanent(t *testing.T) {
 	m := newTestCloudflare(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"success":true,"errors":[],"messages":[],"result":{"delivered":[],"permanent_bounces":["to@example.com"],"queued":[]}}`))
@@ -135,8 +150,13 @@ func TestSES_SendMail_Classification(t *testing.T) {
 		permanent bool
 	}{
 		{"message rejected", http.StatusBadRequest, "MessageRejected", true},
-		{"unverified sender domain", http.StatusBadRequest, "MailFromDomainNotVerifiedException", true},
-		{"bad credentials", http.StatusForbidden, "InvalidClientTokenId", true},
+		{"invalid parameter", http.StatusBadRequest, "InvalidParameterValue", true},
+		{"mail from domain not verified", http.StatusBadRequest, "MailFromDomainNotVerifiedException", false},
+		{"account sending paused", http.StatusBadRequest, "AccountSendingPausedException", false},
+		{"configuration set sending paused", http.StatusBadRequest, "ConfigurationSetSendingPausedException", false},
+		{"access denied", http.StatusForbidden, "AccessDenied", false},
+		{"signature mismatch", http.StatusForbidden, "SignatureDoesNotMatch", false},
+		{"bad credentials", http.StatusForbidden, "InvalidClientTokenId", false},
 		{"throttled", http.StatusBadRequest, "Throttling", false},
 		{"server error", http.StatusInternalServerError, "InternalFailure", false},
 		{"unavailable", http.StatusServiceUnavailable, "ServiceUnavailable", false},
@@ -165,6 +185,32 @@ func TestSES_SendMail_Classification(t *testing.T) {
 			assert.Equal(t, tc.permanent, IsPermanent(err))
 		})
 	}
+}
+
+func TestSES_SendMail_CredentialErrorIsTransient(t *testing.T) {
+	stsErr := &smithy.OperationError{
+		ServiceID:     "STS",
+		OperationName: "AssumeRoleWithWebIdentity",
+		Err:           &smithy.GenericAPIError{Code: "InvalidParameterValue", Message: "failed"},
+	}
+	m := &awsMailer{
+		sender: Contact{Email: "from@example.com"},
+		client: ses.New(ses.Options{
+			Region:       "us-east-1",
+			BaseEndpoint: aws.String("http://127.0.0.1:1"),
+			Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+				return aws.Credentials{}, stsErr
+			}),
+			RetryMaxAttempts: 1,
+		}),
+	}
+
+	err := m.SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
+	require.Error(t, err)
+	var apiErr smithy.APIError
+	require.True(t, errors.As(err, &apiErr), "the STS error code must reach the caller: %v", err)
+	assert.Equal(t, "InvalidParameterValue", apiErr.ErrorCode())
+	assert.False(t, IsPermanent(err))
 }
 
 // serveSMTP runs a one-connection SMTP server. reply returns the response to
@@ -243,11 +289,23 @@ func TestSMTP_SendMail_Classification(t *testing.T) {
 			permanent: false,
 		},
 		{
+			name:      "message rejected",
+			ehlo:      "250 stub",
+			reply:     replyTo("DATA", "554 transaction failed"),
+			permanent: true,
+		},
+		{
 			name:      "auth rejected",
 			ehlo:      "250-stub\r\n250 AUTH PLAIN",
 			username:  "user",
 			reply:     replyTo("AUTH", "535 authentication failed"),
-			permanent: true,
+			permanent: false,
+		},
+		{
+			name:      "auth required",
+			ehlo:      "250 stub",
+			reply:     replyTo("MAIL", "530 authentication required"),
+			permanent: false,
 		},
 		{
 			name:      "auth temporarily unavailable",
@@ -261,7 +319,7 @@ func TestSMTP_SendMail_Classification(t *testing.T) {
 			ehlo:      "250 stub",
 			username:  "user",
 			reply:     func(string) string { return "" },
-			permanent: true,
+			permanent: false,
 		},
 		{
 			name:      "server unavailable",
@@ -307,8 +365,15 @@ func TestSMTP_SendMail_ConnectionRefusedIsTransient(t *testing.T) {
 	assert.False(t, IsPermanent(err))
 }
 
-func TestSMTP_SendMail_MissingHostIsPermanent(t *testing.T) {
+func TestSMTP_SendMail_MissingHostIsTransient(t *testing.T) {
 	err := NewSMTP("", "25", "", "from@example.com", "").SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
+	require.Error(t, err)
+	assert.False(t, IsPermanent(err))
+}
+
+func TestSMTP_SendMail_CRLFInAddressIsPermanent(t *testing.T) {
+	err := sendMail(context.Background(), "127.0.0.1", "1", nil, "from@example.com", []string{"to@example.com\r\nRCPT TO:<x@example.com>"}, nil)
+	require.Error(t, err)
 	assert.True(t, IsPermanent(err))
 }
 

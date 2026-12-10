@@ -57,7 +57,7 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 		auth = smtp.PlainAuth("", m.username, m.password, m.host)
 	}
 	if len(m.host) == 0 {
-		return permanent(rerror.NewE(i18n.T("invalid smtp url")))
+		return rerror.NewE(i18n.T("invalid smtp url"))
 	}
 
 	if err := sendMail(ctx, m.host, m.port, auth, m.email, emails, encodedMsg); err != nil {
@@ -127,7 +127,7 @@ func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, 
 	}
 	if a != nil {
 		if ok, _ := c.Extension("AUTH"); !ok {
-			return permanent(errors.New("smtp: server doesn't support AUTH"))
+			return errors.New("smtp: server doesn't support AUTH")
 		}
 		if err := c.Auth(a); err != nil {
 			return err

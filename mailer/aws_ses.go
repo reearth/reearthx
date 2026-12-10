@@ -6,10 +6,10 @@ import (
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/ses/types"
+	"github.com/aws/smithy-go"
 	"github.com/reearth/reearthx/log"
 	"github.com/samber/lo"
 )
@@ -74,16 +74,29 @@ func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainC
 	return nil
 }
 
-// classifySES marks client errors (4xx) as permanent, except the throttling
-// and timeout codes the SDK itself treats as retryable.
+// sesPermanentCodes are the SendEmail error codes that reject the message or
+// its recipients. Codes about the account, identity or configuration set,
+// such as AccountSendingPausedException or AccessDenied, stay transient.
+var sesPermanentCodes = map[string]bool{
+	"MessageRejected":       true,
+	"InvalidParameterValue": true,
+}
+
+// classifySES marks an error permanent only when SES itself answered
+// SendEmail with a code in sesPermanentCodes. A nested operation error, such
+// as an STS call made to fetch credentials, is not an SES answer.
 func classifySES(err error) error {
-	if retry.IsErrorThrottles(retry.DefaultThrottles).IsErrorThrottle(err).Bool() ||
-		retry.IsErrorRetryables(retry.DefaultRetryables).IsErrorRetryable(err).Bool() {
+	var opErr *smithy.OperationError
+	if !errors.As(err, &opErr) || opErr.Service() != ses.ServiceID {
 		return err
 	}
-	var respErr interface{ HTTPStatusCode() int }
-	if errors.As(err, &respErr) {
-		return classifyHTTPStatus(err, respErr.HTTPStatusCode())
+	var nested *smithy.OperationError
+	if errors.As(opErr.Err, &nested) {
+		return err
+	}
+	var apiErr smithy.APIError
+	if errors.As(opErr.Err, &apiErr) && sesPermanentCodes[apiErr.ErrorCode()] {
+		return permanent(err)
 	}
 	return err
 }
