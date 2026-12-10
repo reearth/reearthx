@@ -75,10 +75,10 @@ func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainC
 }
 
 // sesPermanentCodes are the SendEmail error codes that reject the message or
-// its recipients. Codes about the account, identity or configuration set,
-// such as AccountSendingPausedException or AccessDenied, stay transient.
+// its recipients. MessageRejected is left out because SES also returns it for
+// an unverified sender identity and for a sandbox account. Codes about the
+// account, identity or configuration set stay transient.
 var sesPermanentCodes = map[string]bool{
-	"MessageRejected":       true,
 	"InvalidParameterValue": true,
 }
 

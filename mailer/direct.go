@@ -105,11 +105,11 @@ func (*direct) lookupHosts(ctx context.Context, hosts []string) ([]string, error
 func (m *direct) send(ctx context.Context, to string, host string, msg []byte) error {
 	c, closeFn, err := dialSMTP(ctx, host, "25")
 	if err != nil {
-		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
+		return rerror.ErrInternalByWithContext(ctx, err)
 	}
 	defer closeFn()
 	if err := c.Mail(m.from); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
+		return rerror.ErrInternalByWithContext(ctx, err)
 	}
 	if err := c.Rcpt(to); err != nil {
 		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
@@ -119,13 +119,13 @@ func (m *direct) send(ctx context.Context, to string, host string, msg []byte) e
 		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	if _, err = wc.Write(msg); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
+		return rerror.ErrInternalByWithContext(ctx, err)
 	}
 	if err := wc.Close(); err != nil {
 		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
 	}
 	if err := c.Quit(); err != nil {
-		return rerror.ErrInternalByWithContext(ctx, classifySMTP(err))
+		return rerror.ErrInternalByWithContext(ctx, err)
 	}
 	return nil
 }

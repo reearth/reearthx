@@ -61,7 +61,7 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 	}
 
 	if err := sendMail(ctx, m.host, m.port, auth, m.email, emails, encodedMsg); err != nil {
-		return classifySMTP(err)
+		return err
 	}
 
 	logMail(ctx, to, subject)
@@ -138,18 +138,18 @@ func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, 
 	}
 	for _, addr := range to {
 		if err := c.Rcpt(addr); err != nil {
-			return err
+			return classifySMTP(err)
 		}
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return classifySMTP(err)
 	}
 	if _, err := w.Write(msg); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return classifySMTP(err)
 	}
 	return c.Quit()
 }
