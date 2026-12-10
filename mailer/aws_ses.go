@@ -2,12 +2,14 @@ package mailer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/ses/types"
+	"github.com/aws/smithy-go"
 	"github.com/reearth/reearthx/log"
 	"github.com/samber/lo"
 )
@@ -64,14 +66,39 @@ func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainC
 		Source: aws.String(formatContact(m.sender)),
 	}
 
-	_, err := m.client.SendEmail(ctx, mail)
-
-	if err != nil {
-		return err
+	if _, err := m.client.SendEmail(ctx, mail); err != nil {
+		return classifySES(err)
 	}
 
 	logMail(ctx, tos, subject)
 	return nil
+}
+
+// sesPermanentCodes are the SendEmail error codes that reject the message or
+// its recipients. MessageRejected is left out because SES also returns it for
+// an unverified sender identity and for a sandbox account. Codes about the
+// account, identity or configuration set stay transient.
+var sesPermanentCodes = map[string]bool{
+	"InvalidParameterValue": true,
+}
+
+// classifySES marks an error permanent only when SES itself answered
+// SendEmail with a code in sesPermanentCodes. A nested operation error, such
+// as an STS call made to fetch credentials, is not an SES answer.
+func classifySES(err error) error {
+	var opErr *smithy.OperationError
+	if !errors.As(err, &opErr) || opErr.Service() != ses.ServiceID {
+		return err
+	}
+	var nested *smithy.OperationError
+	if errors.As(opErr.Err, &nested) {
+		return err
+	}
+	var apiErr smithy.APIError
+	if errors.As(opErr.Err, &apiErr) && sesPermanentCodes[apiErr.ErrorCode()] {
+		return permanent(err)
+	}
+	return err
 }
 
 func formatContact(contact Contact) string {
