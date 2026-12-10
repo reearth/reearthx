@@ -20,12 +20,12 @@ func TestRedactDuplicateKey(t *testing.T) {
 		{
 			name: "plain value",
 			in:   `E11000 duplicate key error collection: db.user index: email_1 dup key: { email: "made.up@example.test" }]`,
-			want: `E11000 duplicate key error collection: db.user index: email_1 dup key: { <redacted> }]`,
+			want: `E11000 duplicate key error collection: db.user index: email_1 dup key: { <redacted> }`,
 		},
 		{
 			name: "unnamed key",
-			in:   `index: alias_1 dup key: { : "made-up-team" } tail`,
-			want: `index: alias_1 dup key: { <redacted> } tail`,
+			in:   `index: alias_1 dup key: { : "made-up-team" }`,
+			want: `index: alias_1 dup key: { <redacted> }`,
 		},
 		{
 			name: "collation key",
@@ -33,22 +33,22 @@ func TestRedactDuplicateKey(t *testing.T) {
 			want: `index: email_1 collation: { locale: "en", strength: 2 } dup key: { <redacted> }`,
 		},
 		{
-			name: "brace and escaped quote in the value",
-			in:   `dup key: { alias: "made-up-}\"team" } tail`,
-			want: `dup key: { <redacted> } tail`,
+			name: "unescaped quote and brace in the value",
+			in:   `index: alias_1 dup key: { alias: "made"up}one" } two@example.test`,
+			want: `index: alias_1 dup key: { <redacted> }`,
 		},
 		{
-			name: "nested document",
-			in:   `dup key: { owner: { id: "made-up" }, alias: "team" } tail`,
-			want: `dup key: { <redacted> } tail`,
+			name: "found value suffix",
+			in:   `index: email_1 dup key: { email: "made.up@example.test" } found value: { _id: "made-up-id", email: "other@example.test" }`,
+			want: `index: email_1 dup key: { <redacted> }`,
 		},
 		{
-			name: "more than one",
-			in:   `[dup key: { a: "one" }, dup key: { b: "two" }]`,
-			want: `[dup key: { <redacted> }, dup key: { <redacted> }]`,
+			name: "two duplicate key errors in a bulk write",
+			in:   `write errors: [E11000 duplicate key error collection: db.user index: email_1 dup key: { email: "made.up@example.test" }, E11000 duplicate key error collection: db.workspace index: alias_1 dup key: { alias: "made-up-team" }]`,
+			want: `write errors: [E11000 duplicate key error collection: db.user index: email_1 dup key: { <redacted> }`,
 		},
 		{
-			name: "unclosed document",
+			name: "truncated value",
 			in:   `index: email_1 dup key: { email: "made.up@exam`,
 			want: `index: email_1 dup key: { <redacted> }`,
 		},
