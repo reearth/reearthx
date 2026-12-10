@@ -9,7 +9,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/ses/types"
 	"github.com/reearth/reearthx/log"
-	"github.com/samber/lo"
 )
 
 var (
@@ -38,12 +37,23 @@ func NewSES(ctx context.Context, senderName, senderEmail string) Mailer {
 }
 
 func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainContent, htmlContent string) error {
+	if len(tos) == 0 {
+		return errNoRecipients
+	}
+	for _, t := range tos {
+		if err := m.send(ctx, t, subject, plainContent, htmlContent); err != nil {
+			return err
+		}
+	}
+
+	logMail(ctx, tos, subject)
+	return nil
+}
+
+func (m *awsMailer) send(ctx context.Context, to Contact, subject, plainContent, htmlContent string) error {
 	mail := &ses.SendEmailInput{
 		Destination: &types.Destination{
-			CcAddresses: []string{},
-			ToAddresses: lo.Map(tos, func(t Contact, _ int) string {
-				return formatContact(t)
-			}),
+			ToAddresses: []string{formatContact(to)},
 		},
 		Message: &types.Message{
 			Body: &types.Body{
@@ -65,13 +75,7 @@ func (m *awsMailer) SendMail(ctx context.Context, tos []Contact, subject, plainC
 	}
 
 	_, err := m.client.SendEmail(ctx, mail)
-
-	if err != nil {
-		return err
-	}
-
-	logMail(ctx, tos, subject)
-	return nil
+	return err
 }
 
 func formatContact(contact Contact) string {
