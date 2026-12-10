@@ -57,8 +57,8 @@ func classifyHTTPStatus(err error, code int) error {
 }
 
 // smtpPermanentCodes are the enhanced status codes (RFC 3463) that blame the
-// recipient address or the message. Subject 6 (message content) is matched by
-// prefix in classifySMTP.
+// recipient address. Size and content codes are left out because a relay's
+// own limits or the encoding this package writes can cause them.
 var smtpPermanentCodes = map[string]bool{
 	"5.1.1":  true,
 	"5.1.2":  true,
@@ -66,13 +66,11 @@ var smtpPermanentCodes = map[string]bool{
 	"5.1.6":  true,
 	"5.1.10": true,
 	"5.2.1":  true,
-	"5.2.3":  true,
-	"5.3.4":  true,
 }
 
 // classifySMTP marks a 5xx reply permanent only when its enhanced status code
-// blames the recipient or the message. Call it only on replies to RCPT, DATA
-// and the end of the message. A bare 5xx code is also what a relay answers
+// blames the recipient. Call it only on replies to RCPT, DATA and the end of
+// the message. A bare 5xx code is also what a relay answers
 // for a refused client, a rejected sender, denied relaying or a spent quota,
 // so a reply without a listed enhanced code stays transient.
 func classifySMTP(err error) error {
@@ -81,7 +79,7 @@ func classifySMTP(err error) error {
 		return err
 	}
 	code, _, _ := strings.Cut(tpErr.Msg, " ")
-	if smtpPermanentCodes[code] || strings.HasPrefix(code, "5.6.") {
+	if smtpPermanentCodes[code] {
 		return permanent(err)
 	}
 	return err

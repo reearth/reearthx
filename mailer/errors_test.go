@@ -346,16 +346,34 @@ func TestSMTP_SendMail_Classification(t *testing.T) {
 			permanent: false,
 		},
 		{
+			name:      "unknown recipient reported after the message",
+			ehlo:      "250 stub",
+			reply:     replyTo(".", "550 5.1.1 no such user"),
+			permanent: true,
+		},
+		{
 			name:      "message content rejected",
 			ehlo:      "250 stub",
 			reply:     replyTo(".", "554 5.6.0 invalid message content"),
-			permanent: true,
+			permanent: false,
 		},
 		{
 			name:      "message too large",
 			ehlo:      "250 stub",
 			reply:     replyTo(".", "552 5.3.4 message too big"),
-			permanent: true,
+			permanent: false,
+		},
+		{
+			name:      "recipient limit exceeded",
+			ehlo:      "250 stub",
+			reply:     replyTo("RCPT", "550 5.1.90 daily recipient limit exceeded"),
+			permanent: false,
+		},
+		{
+			name:      "sender domain rejected at RCPT",
+			ehlo:      "250 stub",
+			reply:     replyTo("RCPT", "550 5.1.8 sender domain not found"),
+			permanent: false,
 		},
 		{
 			name:      "message refused by policy",
