@@ -15,7 +15,7 @@ import (
 func TestNewFromConfig(t *testing.T) {
 	ctx := context.Background()
 
-	for _, name := range []string{"", "logger"} {
+	for _, name := range []string{"", "log", "logger"} {
 		m, err := NewFromConfig(ctx, &Config{Mailer: name})
 		require.NoError(t, err, name)
 		assert.IsType(t, &logger{}, m, name)

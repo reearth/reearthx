@@ -78,12 +78,12 @@ func New(ctx context.Context, conf *Config) Mailer {
 	return m
 }
 
-// NewFromConfig returns the mailer that conf.Mailer names. An empty name
-// selects the logger mailer.
+// NewFromConfig returns the mailer that conf.Mailer names. An empty name,
+// "log" and "logger" select the logger mailer.
 func NewFromConfig(ctx context.Context, conf *Config) (Mailer, error) {
 	var m Mailer
 	switch conf.Mailer {
-	case "", "logger":
+	case "", "log", "logger":
 		m = NewLogger()
 	case "sendgrid":
 		m = NewSendGrid(conf.SendGrid.Name, conf.SendGrid.Email, conf.SendGrid.API)
