@@ -3,13 +3,16 @@ package mailer
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
+	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
 	"strings"
+	"time"
 
 	"github.com/reearth/reearthx/log"
 )
@@ -97,54 +100,67 @@ type message struct {
 	htmlContent  string
 }
 
-func (m *message) encodeContent() (string, error) {
-	buf := bytes.NewBuffer(nil)
-	writer := multipart.NewWriter(buf)
-	boundary := writer.Boundary()
-
-	altBuffer, err := writer.CreatePart(textproto.MIMEHeader{"Content-Type": {"multipart/alternative; boundary=" + boundary}})
-	if err != nil {
-		return "", err
-	}
-	altWriter := multipart.NewWriter(altBuffer)
-	err = altWriter.SetBoundary(boundary)
-	if err != nil {
-		return "", err
-	}
-	var content io.Writer
-	content, err = altWriter.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/plain"}})
-	if err != nil {
-		return "", err
-	}
-
-	_, err = content.Write([]byte(m.plainContent + "\r\n\r\n"))
-	if err != nil {
-		return "", err
-	}
-	content, err = altWriter.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/html"}})
-	if err != nil {
-		return "", err
-	}
-	_, err = content.Write([]byte(m.htmlContent + "\r\n"))
-	if err != nil {
-		return "", err
-	}
-	_ = altWriter.Close()
-	return buf.String(), nil
-}
-
 func (m *message) encodeMessage() ([]byte, error) {
-	buf := bytes.NewBuffer(nil)
-	fmt.Fprintf(buf, "Subject: %s\n", m.subject)
-	fmt.Fprintf(buf, "From: %s\n", m.from)
-	fmt.Fprintf(buf, "To: %s\n", strings.Join(m.to, ","))
-	content, err := m.encodeContent()
+	from, err := mail.ParseAddress(m.from)
 	if err != nil {
+		return nil, fmt.Errorf("invalid sender address: %w", err)
+	}
+	to := make([]string, 0, len(m.to))
+	for _, t := range m.to {
+		a, err := mail.ParseAddress(t)
+		if err != nil {
+			return nil, fmt.Errorf("invalid recipient address: %w", err)
+		}
+		to = append(to, a.String())
+	}
+
+	body := &bytes.Buffer{}
+	parts := multipart.NewWriter(body)
+	if err := writeTextPart(parts, "text/plain", m.plainContent); err != nil {
 		return nil, err
 	}
-	buf.WriteString(content)
+	if err := writeTextPart(parts, "text/html", m.htmlContent); err != nil {
+		return nil, err
+	}
+	if err := parts.Close(); err != nil {
+		return nil, err
+	}
 
+	buf := &bytes.Buffer{}
+	for _, h := range [][2]string{
+		{"From", from.String()},
+		{"To", strings.Join(to, ", ")},
+		{"Subject", mime.QEncoding.Encode("UTF-8", m.subject)},
+		{"Date", time.Now().Format(time.RFC1123Z)},
+		{"Message-ID", newMessageID(from.Address)},
+		{"MIME-Version", "1.0"},
+		{"Content-Type", mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": parts.Boundary()})},
+	} {
+		fmt.Fprintf(buf, "%s: %s\r\n", h[0], h[1])
+	}
+	buf.WriteString("\r\n")
+	buf.Write(body.Bytes())
 	return buf.Bytes(), nil
+}
+
+func writeTextPart(w *multipart.Writer, mediaType, content string) error {
+	p, err := w.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {mediaType + "; charset=UTF-8"},
+		"Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	if err != nil {
+		return err
+	}
+	qp := quotedprintable.NewWriter(p)
+	if _, err := qp.Write([]byte(content)); err != nil {
+		return err
+	}
+	return qp.Close()
+}
+
+func newMessageID(sender string) string {
+	domain := sender[strings.LastIndex(sender, "@")+1:]
+	return fmt.Sprintf("<%s@%s>", rand.Text(), domain)
 }
 
 type ToList []Contact

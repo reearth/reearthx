@@ -16,7 +16,7 @@ type direct struct {
 
 func NewDirect(from string) Mailer {
 	if from == "" {
-		from = "reearth@localhost:8080"
+		from = "reearth@localhost"
 	}
 	return &direct{from: from}
 }
