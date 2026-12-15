@@ -81,7 +81,7 @@ func verifyEmails(contacts []Contact) ([]string, error) {
 	for _, c := range contacts {
 		_, err := mail.ParseAddress(c.Email)
 		if err != nil {
-			return nil, errors.New("invalid email")
+			return nil, permanent(errors.New("invalid email"))
 		}
 		emails = append(emails, c.Email)
 	}

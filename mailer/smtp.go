@@ -110,7 +110,7 @@ func dialSMTP(ctx context.Context, host, port string) (c *smtp.Client, closeFn f
 func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, to []string, msg []byte) (err error) {
 	for _, l := range append([]string{from}, to...) {
 		if strings.ContainsAny(l, "\r\n") {
-			return errors.New("smtp: a line must not contain CR or LF")
+			return permanent(errors.New("smtp: a line must not contain CR or LF"))
 		}
 	}
 
@@ -138,18 +138,18 @@ func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, 
 	}
 	for _, addr := range to {
 		if err := c.Rcpt(addr); err != nil {
-			return err
+			return classifySMTP(err)
 		}
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return classifySMTP(err)
 	}
 	if _, err := w.Write(msg); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return classifySMTP(err)
 	}
 	return c.Quit()
 }

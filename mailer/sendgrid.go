@@ -37,7 +37,7 @@ func (m *sendgridMailer) SendMail(ctx context.Context, to []Contact, subject, pl
 			return fmt.Errorf("sendgrid: no response")
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return fmt.Errorf("sendgrid: send failed with status %d: %s", res.StatusCode, res.Body)
+			return classifyHTTPStatus(fmt.Errorf("sendgrid: send failed with status %d: %s", res.StatusCode, res.Body), res.StatusCode)
 		}
 	}
 
