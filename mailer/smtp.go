@@ -36,18 +36,8 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 	if err != nil {
 		return err
 	}
-
-	msg := &message{
-		to:           emails,
-		from:         m.email,
-		subject:      subject,
-		plainContent: plainContent,
-		htmlContent:  htmlContent,
-	}
-
-	encodedMsg, err := msg.encodeMessage()
-	if err != nil {
-		return err
+	if len(emails) == 0 {
+		return errNoRecipients
 	}
 
 	// Without credentials (e.g. an internal relay) no AUTH is attempted, so
@@ -60,8 +50,21 @@ func (m *smtpMailer) SendMail(ctx context.Context, to []Contact, subject, plainC
 		return rerror.NewE(i18n.T("invalid smtp url"))
 	}
 
-	if err := sendMail(ctx, m.host, m.port, auth, m.email, emails, encodedMsg); err != nil {
-		return err
+	for _, email := range emails {
+		msg := &message{
+			to:           []string{email},
+			from:         m.email,
+			subject:      subject,
+			plainContent: plainContent,
+			htmlContent:  htmlContent,
+		}
+		encodedMsg, err := msg.encodeMessage()
+		if err != nil {
+			return err
+		}
+		if err := sendMail(ctx, m.host, m.port, auth, m.email, []string{email}, encodedMsg); err != nil {
+			return err
+		}
 	}
 
 	logMail(ctx, to, subject)
