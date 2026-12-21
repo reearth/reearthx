@@ -2,7 +2,6 @@ package appx
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/net/http2"
 )
 
 func TestApplyServerDefaults(t *testing.T) {
@@ -99,15 +97,9 @@ func TestStartServer_H2C(t *testing.T) {
 		<-errCh
 	}()
 
-	client := &http.Client{
-		Transport: &http2.Transport{
-			AllowHTTP: true,
-			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, network, addr)
-			},
-		},
-	}
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+	client := &http.Client{Transport: &http.Transport{Protocols: &protocols}}
 
 	url := fmt.Sprintf("http://%s/proto", ln.Addr())
 	requireEventually(t, 2*time.Second, func() error {
