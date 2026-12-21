@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/reearth/reearthx/log"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/h2c" //nolint:staticcheck // see StartServer.
 )
 
 // StartServer is the unified HTTP entry point for reearth services.
@@ -85,6 +87,15 @@ func StartServer(ctx context.Context, cfg ServerConfig) error {
 	}
 	applyServerDefaults(&cfg)
 
+	handler := cfg.Handler
+	//nolint:staticcheck // x/net h2c is deprecated, but net/http only bounds the preface read from later Go 1.26 patches and has no Upgrade: h2c path.
+	if cfg.H2C {
+		handler = h2c.NewHandler(handler, &http2.Server{
+			IdleTimeout:          cfg.IdleTimeout,
+			MaxConcurrentStreams: cfg.MaxConcurrentStreams,
+		})
+	}
+
 	ln := cfg.Listener
 	if ln == nil {
 		var err error
@@ -95,7 +106,7 @@ func StartServer(ctx context.Context, cfg ServerConfig) error {
 	}
 
 	srv := &http.Server{
-		Handler:           cfg.Handler,
+		Handler:           handler,
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 		MaxHeaderBytes:    cfg.MaxHeaderBytes,
@@ -106,14 +117,6 @@ func StartServer(ctx context.Context, cfg ServerConfig) error {
 		// requests. Per-request cancellation comes from the connection
 		// closing (e.g. Cloud Run's request timeout), not from this context.
 		BaseContext: func(net.Listener) context.Context { return context.Background() },
-	}
-	if cfg.H2C {
-		// Accept HTTP/2 with prior knowledge on plain connections next to HTTP/1.1.
-		var protocols http.Protocols
-		protocols.SetHTTP1(true)
-		protocols.SetUnencryptedHTTP2(true)
-		srv.Protocols = &protocols
-		srv.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: int(cfg.MaxConcurrentStreams)}
 	}
 
 	errCh := make(chan error, 1)
