@@ -1,8 +1,10 @@
 package appx
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -10,7 +12,7 @@ import (
 
 	"github.com/reearth/reearthx/log"
 	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c" //nolint:staticcheck // see StartServer.
+	"golang.org/x/net/http2/h2c" //nolint:staticcheck // see newH2CHandler.
 )
 
 // StartServer is the unified HTTP entry point for reearth services.
@@ -88,12 +90,8 @@ func StartServer(ctx context.Context, cfg ServerConfig) error {
 	applyServerDefaults(&cfg)
 
 	handler := cfg.Handler
-	//nolint:staticcheck // x/net h2c is deprecated, but net/http only bounds the preface read from later Go 1.26 patches and has no Upgrade: h2c path.
 	if cfg.H2C {
-		handler = h2c.NewHandler(handler, &http2.Server{
-			IdleTimeout:          cfg.IdleTimeout,
-			MaxConcurrentStreams: cfg.MaxConcurrentStreams,
-		})
+		handler = newH2CHandler(handler, cfg)
 	}
 
 	ln := cfg.Listener
@@ -157,4 +155,71 @@ func applyServerDefaults(cfg *ServerConfig) {
 	if cfg.ShutdownTimeout == 0 {
 		cfg.ShutdownTimeout = defaultShutdownTimeout
 	}
+}
+
+// newH2CHandler serves cleartext HTTP/2 both with prior knowledge and through Upgrade: h2c.
+// x/net h2c reads the end of a prior-knowledge preface after hijacking with no deadline, so that path is served here with ReadHeaderTimeout as the deadline.
+//
+//nolint:staticcheck // x/net h2c is deprecated, but net/http has no Upgrade: h2c path and only bounds the preface read from later Go 1.26 patches.
+func newH2CHandler(h http.Handler, cfg ServerConfig) http.Handler {
+	h2s := &http2.Server{
+		IdleTimeout:          cfg.IdleTimeout,
+		MaxConcurrentStreams: cfg.MaxConcurrentStreams,
+	}
+	upgrade := h2c.NewHandler(h, h2s)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "PRI" || len(r.Header) != 0 || r.URL.Path != "*" || r.Proto != "HTTP/2.0" {
+			upgrade.ServeHTTP(w, r)
+			return
+		}
+
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+
+		// The request line consumed "PRI * HTTP/2.0\r\n\r\n"; the preface ends with these bytes.
+		const prefaceEnd = "SM\r\n\r\n"
+		if err := conn.SetReadDeadline(time.Now().Add(cfg.ReadHeaderTimeout)); err != nil {
+			return
+		}
+		buf := make([]byte, len(prefaceEnd))
+		if _, err := io.ReadFull(rw, buf); err != nil || string(buf) != prefaceEnd {
+			return
+		}
+		if err := conn.SetReadDeadline(time.Time{}); err != nil {
+			return
+		}
+
+		base, _ := r.Context().Value(http.ServerContextKey).(*http.Server)
+		h2s.ServeConn(&bufferedConn{Conn: conn, r: rw.Reader}, &http2.ServeConnOpts{
+			Context:          r.Context(),
+			BaseConfig:       base,
+			Handler:          h,
+			SawClientPreface: true,
+		})
+	})
+}
+
+// bufferedConn reads what the hijacked connection had already buffered before reading the connection itself.
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) {
+	if c.r == nil {
+		return c.Conn.Read(p)
+	}
+	n := c.r.Buffered()
+	if n == 0 {
+		c.r = nil
+		return c.Conn.Read(p)
+	}
+	if n < len(p) {
+		p = p[:n]
+	}
+	return c.r.Read(p)
 }
