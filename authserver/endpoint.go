@@ -9,7 +9,6 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/labstack/echo/v4"
 	"github.com/reearth/reearthx/log"
-	"github.com/zitadel/oidc/pkg/op"
 )
 
 const (
@@ -45,9 +44,9 @@ func (c *EndpointConfig) normalize() {
 	}
 
 	if c.Dev {
-		_ = os.Setenv(op.OidcDevMode, "true")
+		_ = os.Setenv(oidcDevMode, "true")
 	} else {
-		_ = os.Unsetenv(op.OidcDevMode)
+		_ = os.Unsetenv(oidcDevMode)
 	}
 }
 
