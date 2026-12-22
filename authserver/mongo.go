@@ -6,7 +6,7 @@ import (
 
 	"github.com/reearth/reearthx/log"
 	"github.com/reearth/reearthx/mongox"
-	"github.com/zitadel/oidc/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"go.mongodb.org/mongo-driver/bson"
 )
 

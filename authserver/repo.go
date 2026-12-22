@@ -1,14 +1,10 @@
 package authserver
 
-import (
-	"context"
-
-	"github.com/zitadel/oidc/pkg/oidc"
-)
+import "context"
 
 type UserRepo interface {
 	Sub(ctx context.Context, email, password, authRequestID string) (string, error)
-	Info(context.Context, string, []string, oidc.UserInfoSetter) error
+	Info(context.Context, string, []string, UserInfo) error
 }
 
 type RequestRepo interface {

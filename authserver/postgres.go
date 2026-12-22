@@ -7,7 +7,7 @@ import (
 
 	"github.com/reearth/reearthx/pgxx"
 	"github.com/reearth/reearthx/rerror"
-	"github.com/zitadel/oidc/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
 // Postgres is a RequestRepo backed by Postgres via pgxx. It mirrors Mongo: a
