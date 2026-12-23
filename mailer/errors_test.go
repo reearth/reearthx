@@ -15,27 +15,23 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
-	"github.com/aws/smithy-go"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-var statusCases = []struct {
-	status    int
-	permanent bool
-}{
-	{http.StatusBadRequest, true},
-	{http.StatusRequestEntityTooLarge, true},
-	{http.StatusUnprocessableEntity, true},
-	{http.StatusUnauthorized, false},
-	{http.StatusForbidden, false},
-	{http.StatusNotFound, false},
-	{http.StatusRequestTimeout, false},
-	{http.StatusTooManyRequests, false},
-	{http.StatusInternalServerError, false},
-	{http.StatusBadGateway, false},
-	{http.StatusServiceUnavailable, false},
+var errorStatuses = []int{
+	http.StatusBadRequest,
+	http.StatusRequestEntityTooLarge,
+	http.StatusUnprocessableEntity,
+	http.StatusUnauthorized,
+	http.StatusForbidden,
+	http.StatusNotFound,
+	http.StatusRequestTimeout,
+	http.StatusTooManyRequests,
+	http.StatusInternalServerError,
+	http.StatusBadGateway,
+	http.StatusServiceUnavailable,
 }
 
 func TestIsPermanent(t *testing.T) {
@@ -59,10 +55,10 @@ func TestVerifyEmails_InvalidIsPermanent(t *testing.T) {
 }
 
 func TestSendGrid_SendMail_Classification(t *testing.T) {
-	for _, tc := range statusCases {
-		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+	for _, status := range errorStatuses {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(tc.status)
+				w.WriteHeader(status)
 			}))
 			defer srv.Close()
 
@@ -71,7 +67,7 @@ func TestSendGrid_SendMail_Classification(t *testing.T) {
 
 			err := m.SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
 			require.Error(t, err)
-			assert.Equal(t, tc.permanent, IsPermanent(err))
+			assert.Equal(t, status == http.StatusRequestEntityTooLarge, IsPermanent(err))
 		})
 	}
 }
@@ -88,17 +84,17 @@ func TestSendGrid_SendMail_TransportErrorIsTransient(t *testing.T) {
 	assert.False(t, IsPermanent(err))
 }
 
-func TestCloudflare_SendMail_Classification(t *testing.T) {
-	for _, tc := range statusCases {
-		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+func TestCloudflare_SendMail_ErrorStatusIsTransient(t *testing.T) {
+	for _, status := range errorStatuses {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			m := newTestCloudflare(t, func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(tc.status)
+				w.WriteHeader(status)
 				_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10001,"message":"failed"}],"messages":[],"result":null}`))
 			})
 
 			err := m.SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
 			require.Error(t, err)
-			assert.Equal(t, tc.permanent, IsPermanent(err))
+			assert.False(t, IsPermanent(err))
 		})
 	}
 }
@@ -142,24 +138,23 @@ func TestCloudflare_SendMail_TimeoutIsTransient(t *testing.T) {
 	assert.False(t, IsPermanent(err))
 }
 
-func TestSES_SendMail_Classification(t *testing.T) {
+func TestSES_SendMail_ErrorIsTransient(t *testing.T) {
 	tests := []struct {
-		name      string
-		status    int
-		code      string
-		permanent bool
+		name   string
+		status int
+		code   string
 	}{
-		{"message rejected", http.StatusBadRequest, "MessageRejected", false},
-		{"invalid parameter", http.StatusBadRequest, "InvalidParameterValue", true},
-		{"mail from domain not verified", http.StatusBadRequest, "MailFromDomainNotVerifiedException", false},
-		{"account sending paused", http.StatusBadRequest, "AccountSendingPausedException", false},
-		{"configuration set sending paused", http.StatusBadRequest, "ConfigurationSetSendingPausedException", false},
-		{"access denied", http.StatusForbidden, "AccessDenied", false},
-		{"signature mismatch", http.StatusForbidden, "SignatureDoesNotMatch", false},
-		{"bad credentials", http.StatusForbidden, "InvalidClientTokenId", false},
-		{"throttled", http.StatusBadRequest, "Throttling", false},
-		{"server error", http.StatusInternalServerError, "InternalFailure", false},
-		{"unavailable", http.StatusServiceUnavailable, "ServiceUnavailable", false},
+		{"message rejected", http.StatusBadRequest, "MessageRejected"},
+		{"invalid parameter", http.StatusBadRequest, "InvalidParameterValue"},
+		{"mail from domain not verified", http.StatusBadRequest, "MailFromDomainNotVerifiedException"},
+		{"account sending paused", http.StatusBadRequest, "AccountSendingPausedException"},
+		{"configuration set sending paused", http.StatusBadRequest, "ConfigurationSetSendingPausedException"},
+		{"access denied", http.StatusForbidden, "AccessDenied"},
+		{"signature mismatch", http.StatusForbidden, "SignatureDoesNotMatch"},
+		{"bad credentials", http.StatusForbidden, "InvalidClientTokenId"},
+		{"throttled", http.StatusBadRequest, "Throttling"},
+		{"server error", http.StatusInternalServerError, "InternalFailure"},
+		{"unavailable", http.StatusServiceUnavailable, "ServiceUnavailable"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,35 +177,9 @@ func TestSES_SendMail_Classification(t *testing.T) {
 
 			err := m.SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
 			require.Error(t, err)
-			assert.Equal(t, tc.permanent, IsPermanent(err))
+			assert.False(t, IsPermanent(err))
 		})
 	}
-}
-
-func TestSES_SendMail_CredentialErrorIsTransient(t *testing.T) {
-	stsErr := &smithy.OperationError{
-		ServiceID:     "STS",
-		OperationName: "AssumeRoleWithWebIdentity",
-		Err:           &smithy.GenericAPIError{Code: "InvalidParameterValue", Message: "failed"},
-	}
-	m := &awsMailer{
-		sender: Contact{Email: "from@example.com"},
-		client: ses.New(ses.Options{
-			Region:       "us-east-1",
-			BaseEndpoint: aws.String("http://127.0.0.1:1"),
-			Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{}, stsErr
-			}),
-			RetryMaxAttempts: 1,
-		}),
-	}
-
-	err := m.SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
-	require.Error(t, err)
-	var apiErr smithy.APIError
-	require.True(t, errors.As(err, &apiErr), "the STS error code must reach the caller: %v", err)
-	assert.Equal(t, "InvalidParameterValue", apiErr.ErrorCode())
-	assert.False(t, IsPermanent(err))
 }
 
 // serveSMTP runs a one-connection SMTP server. reply returns the response to
@@ -464,10 +433,16 @@ func TestSMTP_SendMail_MissingHostIsTransient(t *testing.T) {
 	assert.False(t, IsPermanent(err))
 }
 
-func TestSMTP_SendMail_CRLFInAddressIsPermanent(t *testing.T) {
+func TestSMTP_SendMail_CRLFInRecipientIsPermanent(t *testing.T) {
 	err := sendMail(context.Background(), "127.0.0.1", "1", nil, "from@example.com", []string{"to@example.com\r\nRCPT TO:<x@example.com>"}, nil)
 	require.Error(t, err)
 	assert.True(t, IsPermanent(err))
+}
+
+func TestSMTP_SendMail_CRLFInSenderIsTransient(t *testing.T) {
+	err := NewSMTP("127.0.0.1", "1", "", "from@example.com\r\nRCPT TO:<x@example.com>", "").SendMail(context.Background(), []Contact{{Email: "to@example.com"}}, "s", "p", "h")
+	require.Error(t, err)
+	assert.False(t, IsPermanent(err))
 }
 
 func TestDirect_Classification(t *testing.T) {

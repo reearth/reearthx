@@ -2,16 +2,16 @@ package mailer
 
 import (
 	"errors"
-	"net/http"
 	"net/textproto"
 	"strings"
 )
 
-// ErrPermanent marks a send failure caused by the message or its recipients,
-// such as an invalid address or a message the provider rejects, so sending it
-// again will never succeed. Failures of the sender's account, credentials,
-// configuration or provider are never permanent, because they can be fixed
-// while the message waits. Errors without the mark are transient.
+// ErrPermanent marks a send failure that only the message or its recipients can
+// cause, such as an invalid address or a message over the provider's size limit,
+// so sending it again will never succeed. A failure that the sender's account,
+// credentials, configuration or provider can also cause, such as a general bad
+// request, is never permanent, because it can be fixed while the message waits.
+// Errors without the mark are transient.
 var ErrPermanent = errors.New("mailer: permanent failure")
 
 // IsPermanent reports whether err is a failure of the message or its
@@ -37,25 +37,6 @@ func permanent(err error) error {
 	return &permanentError{err: err}
 }
 
-// permanentStatus reports whether an HTTP status rejects the message itself.
-// 401, 403 and 404 are left transient because a bad key, missing permission
-// or wrong account ID returns them, and fixing the config makes the same
-// message go through.
-func permanentStatus(code int) bool {
-	switch code {
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
-		return true
-	}
-	return false
-}
-
-func classifyHTTPStatus(err error, code int) error {
-	if permanentStatus(code) {
-		return permanent(err)
-	}
-	return err
-}
-
 // smtpPermanentCodes are the enhanced status codes (RFC 3463) that blame the
 // recipient address. Size and content codes are left out because a relay's
 // own limits or the encoding this package writes can cause them.
@@ -70,9 +51,9 @@ var smtpPermanentCodes = map[string]bool{
 
 // classifySMTP marks a 5xx reply permanent only when its enhanced status code
 // blames the recipient. Call it only on replies to RCPT, DATA and the end of
-// the message. A bare 5xx code is also what a relay answers
-// for a refused client, a rejected sender, denied relaying or a spent quota,
-// so a reply without a listed enhanced code stays transient.
+// the message. A bare 5xx code is also what a relay answers for a refused
+// client, a rejected sender, denied relaying or a spent quota, so a reply
+// without a listed enhanced code stays transient.
 func classifySMTP(err error) error {
 	var tpErr *textproto.Error
 	if !errors.As(err, &tpErr) || tpErr.Code < 500 || tpErr.Code >= 600 {

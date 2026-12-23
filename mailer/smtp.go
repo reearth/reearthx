@@ -108,9 +108,13 @@ func dialSMTP(ctx context.Context, host, port string) (c *smtp.Client, closeFn f
 // sendMail is net/smtp.SendMail with a dial timeout, a connection deadline and
 // cancellation through ctx.
 func sendMail(ctx context.Context, host, port string, a smtp.Auth, from string, to []string, msg []byte) (err error) {
-	for _, l := range append([]string{from}, to...) {
-		if strings.ContainsAny(l, "\r\n") {
-			return permanent(errors.New("smtp: a line must not contain CR or LF"))
+	errCRLF := errors.New("smtp: a line must not contain CR or LF")
+	if strings.ContainsAny(from, "\r\n") {
+		return errCRLF
+	}
+	for _, addr := range to {
+		if strings.ContainsAny(addr, "\r\n") {
+			return permanent(errCRLF)
 		}
 	}
 

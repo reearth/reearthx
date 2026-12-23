@@ -77,7 +77,7 @@ func (m *cloudflareMailer) send(ctx context.Context, to Contact, subject, plainC
 			for _, e := range apiErr.Errors {
 				msgs = append(msgs, fmt.Sprintf("%d: %s", e.Code, e.Message))
 			}
-			return classifyHTTPStatus(fmt.Errorf("cloudflare: send failed with status %d: %s", apiErr.StatusCode, strings.Join(msgs, "; ")), apiErr.StatusCode)
+			return fmt.Errorf("cloudflare: send failed with status %d: %s", apiErr.StatusCode, strings.Join(msgs, "; "))
 		}
 		return fmt.Errorf("cloudflare: send failed: %w", err)
 	}
