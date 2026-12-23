@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/reearth/reearthx/idx"
-	"github.com/zitadel/oidc/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
 var essentialScopes = []string{"openid", "profile", "email"}

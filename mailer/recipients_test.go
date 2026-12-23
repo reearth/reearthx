@@ -26,7 +26,7 @@ type smtpTransaction struct {
 	data  string
 }
 
-func serveSMTP(t *testing.T) (host, port string, transactions func() []smtpTransaction) {
+func recordSMTP(t *testing.T) (host, port string, transactions func() []smtpTransaction) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -96,7 +96,7 @@ func serveSMTP(t *testing.T) (host, port string, transactions func() []smtpTrans
 }
 
 func TestSMTP_SendMail_OneMessagePerRecipient(t *testing.T) {
-	host, port, transactions := serveSMTP(t)
+	host, port, transactions := recordSMTP(t)
 	m := NewSMTP(host, port, "", "from@example.com", "")
 
 	require.NoError(t, m.SendMail(context.Background(), twoRecipients, "subject", "plain", "html"))
