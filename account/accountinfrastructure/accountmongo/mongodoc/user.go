@@ -130,13 +130,15 @@ func (d *UserDocument) Model() (*user.User, error) {
 	}
 
 	var metadata *user.Metadata
-	if d.Metadata != nil {
+	if d.Metadata != nil || d.Lang != "" || d.Theme != "" {
+		md := lo.FromPtr(d.Metadata)
 		metadata = user.NewMetadata()
-		metadata.SetDescription(d.Metadata.Description)
-		metadata.SetWebsite(d.Metadata.Website)
-		metadata.SetPhotoURL(d.Metadata.PhotoURL)
-		metadata.LangFrom(d.Metadata.Lang)
-		metadata.SetTheme(user.Theme(d.Metadata.Theme))
+		metadata.SetDescription(md.Description)
+		metadata.SetWebsite(md.Website)
+		metadata.SetPhotoURL(md.PhotoURL)
+		// Documents written before metadata existed keep lang and theme at the top level.
+		metadata.LangFrom(lo.CoalesceOrEmpty(md.Lang, d.Lang))
+		metadata.SetTheme(user.Theme(lo.CoalesceOrEmpty(md.Theme, d.Theme)))
 	}
 
 	u, err := user.New().
