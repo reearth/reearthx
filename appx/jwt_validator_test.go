@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"github.com/auth0/go-jwt-middleware/v2/validator"
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jarcoal/httpmock"
 	"github.com/reearth/reearthx/util"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
+	"gopkg.in/go-jose/go-jose.v2"
 	jwt2 "gopkg.in/go-jose/go-jose.v2/jwt"
-	"gopkg.in/square/go-jose.v2"
 )
 
 func TestMultiValidator(t *testing.T) {
