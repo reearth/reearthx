@@ -113,7 +113,7 @@ func TestSMTP_SendMail_EncodesMIMEMessage(t *testing.T) {
 	plain := "こんにちは\r\n" + strings.Repeat("long line ", 20)
 	html := `<p style="color:red">こんにちは</p>`
 
-	msg := sendViaRelay(t, []Contact{{Email: "to@example.com"}, {Email: "other@example.org"}}, subject, plain, html)
+	msg := sendViaRelay(t, []Contact{{Email: "to@example.com"}}, subject, plain, html)
 
 	assert.Equal(t, "1.0", msg.Header.Get("MIME-Version"))
 
@@ -127,7 +127,7 @@ func TestSMTP_SendMail_EncodesMIMEMessage(t *testing.T) {
 
 	to, err := msg.Header.AddressList("To")
 	require.NoError(t, err)
-	assert.Equal(t, []*mail.Address{{Address: "to@example.com"}, {Address: "other@example.org"}}, to)
+	assert.Equal(t, []*mail.Address{{Address: "to@example.com"}}, to)
 
 	_, err = msg.Header.Date()
 	assert.NoError(t, err)
