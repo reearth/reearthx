@@ -3,8 +3,8 @@ package authserver
 import (
 	"time"
 
-	"github.com/zitadel/oidc/pkg/oidc"
-	"gopkg.in/square/go-jose.v2"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
 type refreshTokenClaims struct {
@@ -51,15 +51,15 @@ func (c *refreshTokenClaims) GetAudience() []string {
 }
 
 func (c *refreshTokenClaims) GetExpiration() time.Time {
-	return time.Time(c.ExpiresAt)
+	return c.ExpiresAt.AsTime()
 }
 
 func (c *refreshTokenClaims) GetIssuedAt() time.Time {
-	return time.Time(c.IssuedAt)
+	return c.IssuedAt.AsTime()
 }
 
 func (c *refreshTokenClaims) GetAuthTime() time.Time {
-	return time.Time(c.AuthTime)
+	return c.AuthTime.AsTime()
 }
 
 func (c *refreshTokenClaims) GetAMR() []string {

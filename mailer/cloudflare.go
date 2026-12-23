@@ -83,7 +83,7 @@ func (m *cloudflareMailer) send(ctx context.Context, to Contact, subject, plainC
 	}
 
 	if res != nil && len(res.PermanentBounces) > 0 {
-		return fmt.Errorf("cloudflare: permanently bounced: %s", strings.Join(res.PermanentBounces, ", "))
+		return permanent(fmt.Errorf("cloudflare: %d recipient(s) permanently bounced", len(res.PermanentBounces)))
 	}
 
 	return nil

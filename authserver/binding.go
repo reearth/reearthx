@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zitadel/oidc/pkg/op"
+	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
 const (

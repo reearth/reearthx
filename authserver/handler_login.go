@@ -9,7 +9,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/reearth/reearthx/log"
 	"github.com/reearth/reearthx/util"
-	"github.com/zitadel/oidc/pkg/op"
+	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
 type SubLoader func(ctx context.Context, email, password, authRequestID string) (string, error)
