@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 	"github.com/reearth/reearthx/log"
 	"github.com/reearth/reearthx/rerror"
-	"github.com/zitadel/oidc/pkg/crypto"
-	"github.com/zitadel/oidc/pkg/oidc"
-	"github.com/zitadel/oidc/pkg/op"
-	"gopkg.in/square/go-jose.v2"
+	"github.com/zitadel/oidc/v3/pkg/crypto"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
 var (
@@ -35,7 +35,7 @@ type Storage struct {
 
 var _ op.Storage = (*Storage)(nil)
 
-type UserInfoProvider func(context.Context, string, []string, oidc.UserInfoSetter) error
+type UserInfoProvider func(context.Context, string, []string, UserInfo) error
 
 type StorageConfig struct {
 	ClientID        string
@@ -248,10 +248,6 @@ func (s *Storage) CreateAccessToken(_ context.Context, _ op.TokenRequest) (strin
 }
 
 func (s *Storage) CreateAccessAndRefreshTokens(ctx context.Context, request op.TokenRequest, refreshToken string) (accessTokenID string, newRefreshToken string, expiration time.Time, err error) {
-	keyCh := make(chan jose.SigningKey, 1)
-	s.GetSigningKey(ctx, keyCh)
-	signer := op.NewSigner(ctx, s, keyCh)
-
 	now := time.Now().UTC()
 	refreshTokenExpiresAt := now.Add(24 * time.Hour)
 
@@ -287,13 +283,17 @@ func (s *Storage) CreateAccessAndRefreshTokens(ctx context.Context, request op.T
 		Scope:       request.GetScopes(),
 		Audience:    []string{s.issuer + "oauth/token"},
 		APIAudience: audience,
-		IssuedAt:    oidc.Time(now.Add(-skew)),
-		ExpiresAt:   oidc.Time(refreshTokenExpiresAt),
+		IssuedAt:    oidc.FromTime(now.Add(-skew)),
+		ExpiresAt:   oidc.FromTime(refreshTokenExpiresAt),
 		ClientID:    client.GetID(),
-		AuthTime:    oidc.Time(authTime),
+		AuthTime:    oidc.FromTime(authTime),
 	}
 
-	newRefreshToken, err = crypto.Sign(claims, signer.Signer())
+	signer, err := jose.NewSigner(s.sigKey, &jose.SignerOptions{})
+	if err != nil {
+		return
+	}
+	newRefreshToken, err = crypto.Sign(claims, signer)
 	if err != nil {
 		return
 	}
@@ -313,16 +313,37 @@ func (s *Storage) TerminateSession(_ context.Context, _, _ string) error {
 	return nil
 }
 
-func (s *Storage) GetSigningKey(_ context.Context, keyCh chan<- jose.SigningKey) {
-	keyCh <- s.sigKey
+func (s *Storage) SigningKey(_ context.Context) (op.SigningKey, error) {
+	jwk, ok := s.sigKey.Key.(jose.JSONWebKey)
+	if !ok {
+		return nil, errors.New("signing key is not a JSON web key")
+	}
+	return signingKey{alg: s.sigKey.Algorithm, jwk: jwk}, nil
 }
 
+func (s *Storage) SignatureAlgorithms(_ context.Context) ([]jose.SignatureAlgorithm, error) {
+	return []jose.SignatureAlgorithm{s.sigKey.Algorithm}, nil
+}
+
+func (s *Storage) KeySet(_ context.Context) ([]op.Key, error) {
+	keys := make([]op.Key, len(s.keySet.Keys))
+	for i := range s.keySet.Keys {
+		keys[i] = publicKey{&s.keySet.Keys[i]}
+	}
+	return keys, nil
+}
+
+// GetKeySet returns the published key set including each key's certificate chain.
 func (s *Storage) GetKeySet(_ context.Context) (*jose.JSONWebKeySet, error) {
 	return &s.keySet, nil
 }
 
-func (s *Storage) GetKeyByIDAndUserID(_ context.Context, kid, _ string) (*jose.JSONWebKey, error) {
-	return &s.keySet.Key(kid)[0], nil
+func (s *Storage) GetKeyByIDAndClientID(_ context.Context, kid, _ string) (*jose.JSONWebKey, error) {
+	keys := s.keySet.Key(kid)
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("key %q not found", kid)
+	}
+	return &keys[0], nil
 }
 
 func (s *Storage) GetClientByClientID(_ context.Context, clientID string) (op.Client, error) {
@@ -342,32 +363,34 @@ func (s *Storage) AuthorizeClientIDSecret(_ context.Context, _ string, _ string)
 	return nil
 }
 
-func (s *Storage) SetUserinfoFromToken(ctx context.Context, userinfo oidc.UserInfoSetter, _tokenID, subject, _origin string) error {
-	userinfo.SetSubject(subject)
-	return s.userInfoSetter(ctx, subject, nil, userinfo)
+func (s *Storage) SetUserinfoFromToken(ctx context.Context, userinfo *oidc.UserInfo, _tokenID, subject, _origin string) error {
+	userinfo.Subject = subject
+	return s.userInfoSetter(ctx, subject, nil, userInfo{userinfo})
 }
 
-func (s *Storage) SetUserinfoFromScopes(ctx context.Context, userinfo oidc.UserInfoSetter, subject, _clientID string, scope []string) error {
-	if err := s.userInfoSetter(ctx, subject, scope, userinfo); err != nil {
+func (s *Storage) SetUserinfoFromScopes(ctx context.Context, userinfo *oidc.UserInfo, subject, _clientID string, scope []string) error {
+	if err := s.userInfoSetter(ctx, subject, scope, userInfo{userinfo}); err != nil {
 		return err
 	}
-	userinfo.SetSubject(subject)
+	userinfo.Subject = subject
 	return nil
 }
 
-func (s *Storage) GetPrivateClaimsFromScopes(_ context.Context, _, _ string, _ []string) (map[string]interface{}, error) {
+func (s *Storage) GetPrivateClaimsFromScopes(_ context.Context, _, _ string, _ []string) (map[string]any, error) {
 	return nil, nil
 }
 
-func (s *Storage) SetIntrospectionFromToken(ctx context.Context, introspect oidc.IntrospectionResponse, _, subject, clientID string) error {
-	if err := s.SetUserinfoFromScopes(ctx, introspect, subject, clientID, []string{}); err != nil {
+func (s *Storage) SetIntrospectionFromToken(ctx context.Context, introspect *oidc.IntrospectionResponse, _, subject, clientID string) error {
+	userinfo := new(oidc.UserInfo)
+	if err := s.SetUserinfoFromScopes(ctx, userinfo, subject, clientID, []string{}); err != nil {
 		return err
 	}
+	introspect.SetUserInfo(userinfo)
 	request, err := s.AuthRequestBySubject(ctx, subject)
 	if err != nil {
 		return err
 	}
-	introspect.SetClientID(request.GetClientID())
+	introspect.ClientID = request.GetClientID()
 	return nil
 }
 
@@ -377,6 +400,11 @@ func (s *Storage) ValidateJWTProfileScopes(_ context.Context, _ string, scope []
 
 func (s *Storage) RevokeToken(_ context.Context, _ string, _ string, _ string) *oidc.Error {
 	return nil
+}
+
+// GetRefreshTokenInfo reports every token as unknown, so revocation treats it as an access token.
+func (s *Storage) GetRefreshTokenInfo(_ context.Context, _ string, _ string) (string, string, error) {
+	return "", "", op.ErrInvalidRefreshToken
 }
 
 func (s *Storage) CompleteAuthRequest(ctx context.Context, requestId, sub string) error {
@@ -410,7 +438,7 @@ func (s *Storage) updateRequest(ctx context.Context, requestID string, req Reque
 	return nil
 }
 
-func (s *Storage) verifyRefreshToken(ctx context.Context, token string, v op.AccessTokenVerifier) (*refreshTokenClaims, error) {
+func (s *Storage) verifyRefreshToken(ctx context.Context, token string, v *op.AccessTokenVerifier) (*refreshTokenClaims, error) {
 	claims := new(refreshTokenClaims)
 	decrypted, err := oidc.DecryptToken(token)
 	if err != nil {
@@ -420,13 +448,13 @@ func (s *Storage) verifyRefreshToken(ctx context.Context, token string, v op.Acc
 	if err != nil {
 		return nil, err
 	}
-	if err = oidc.CheckIssuer(claims, v.Issuer()); err != nil {
+	if err = oidc.CheckIssuerWithISSVerifier(claims, v.Issuer, v.ISS); err != nil {
 		return nil, err
 	}
-	if err = oidc.CheckSignature(ctx, decrypted, payload, claims, v.SupportedSignAlgs(), v.KeySet()); err != nil {
+	if err = oidc.CheckSignature(ctx, decrypted, payload, claims, v.SupportedSignAlgs, v.KeySet); err != nil {
 		return nil, err
 	}
-	if err = oidc.CheckExpiration(claims, v.Offset()); err != nil {
+	if err = oidc.CheckExpiration(claims, v.Offset); err != nil {
 		return nil, err
 	}
 	if claims.TokenUse != "refresh_token" {
@@ -447,3 +475,23 @@ func (k keySet) VerifySignature(ctx context.Context, jws *jose.JSONWebSignature)
 	}
 	return jws.Verify(&key)
 }
+
+type signingKey struct {
+	alg jose.SignatureAlgorithm
+	jwk jose.JSONWebKey
+}
+
+func (k signingKey) SignatureAlgorithm() jose.SignatureAlgorithm { return k.alg }
+func (k signingKey) Key() any                                    { return k.jwk.Key }
+func (k signingKey) ID() string                                  { return k.jwk.KeyID }
+
+type publicKey struct {
+	key *jose.JSONWebKey
+}
+
+func (k publicKey) ID() string { return k.key.KeyID }
+func (k publicKey) Algorithm() jose.SignatureAlgorithm {
+	return jose.SignatureAlgorithm(k.key.Algorithm)
+}
+func (k publicKey) Use() string { return k.key.Use }
+func (k publicKey) Key() any    { return k.key.Key }

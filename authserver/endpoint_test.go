@@ -17,13 +17,12 @@ import (
 	"sync"
 	"testing"
 
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/labstack/echo/v4"
 	"github.com/reearth/reearthx/util"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
-	"github.com/zitadel/oidc/pkg/oidc"
-	"gopkg.in/square/go-jose.v2"
-	"gopkg.in/square/go-jose.v2/jwt"
 )
 
 func TestEndpoint(t *testing.T) {
@@ -104,7 +103,7 @@ func TestEndpoint(t *testing.T) {
 		"expires_in":    r["expires_in"],
 		"refresh_token": r["refresh_token"],
 		"token_type":    "Bearer",
-		"state":         "hogestate",
+		"scope":         "openid email profile offline_access",
 	}, r)
 	accessToken := r["access_token"].(string)
 	idToken := r["id_token"].(string)
@@ -147,6 +146,7 @@ func TestEndpoint(t *testing.T) {
 		"id_token":      r4["id_token"],
 		"token_type":    "Bearer",
 		"expires_in":    r4["expires_in"],
+		"scope":         "openid email profile offline_access",
 	}, r4)
 	accessToken2 := r4["access_token"].(string)
 	refreshToken2 := r4["refresh_token"].(string)
@@ -164,7 +164,7 @@ func TestEndpoint(t *testing.T) {
 	assert.NotEqual(t, refreshToken, refreshToken2)
 
 	// validate access_token
-	token := lo.Must(jwt.ParseSigned(accessToken))
+	token := lo.Must(jwt.ParseSigned(accessToken, []jose.SignatureAlgorithm{jose.RS256}))
 	header, _ := lo.Find(token.Headers, func(h jose.Header) bool {
 		return h.Algorithm == string(jose.RS256)
 	})
@@ -172,17 +172,18 @@ func TestEndpoint(t *testing.T) {
 	claims := map[string]any{}
 	lo.Must0(token.Claims(key.Key, &claims))
 	assert.Equal(t, map[string]any{
-		"iss": "https://example.com/",
-		"sub": "subsub",
-		"aud": []any{"https://example.com"},
-		"jti": claims["jti"],
-		"exp": claims["exp"],
-		"nbf": claims["nbf"],
-		"iat": claims["iat"],
+		"iss":       "https://example.com/",
+		"sub":       "subsub",
+		"aud":       []any{"https://example.com"},
+		"jti":       claims["jti"],
+		"exp":       claims["exp"],
+		"nbf":       claims["nbf"],
+		"iat":       claims["iat"],
+		"client_id": "default-client",
 	}, claims)
 
 	// validate id_token
-	token2 := lo.Must(jwt.ParseSigned(idToken))
+	token2 := lo.Must(jwt.ParseSigned(idToken, []jose.SignatureAlgorithm{jose.RS256}))
 	header2, _ := lo.Find(token2.Headers, func(h jose.Header) bool {
 		return h.Algorithm == string(jose.RS256)
 	})
@@ -197,6 +198,7 @@ func TestEndpoint(t *testing.T) {
 		"iat":            claims2["iat"],
 		"amr":            []any{"password"},
 		"azp":            "default-client",
+		"client_id":      "default-client",
 		"auth_time":      claims2["auth_time"],
 		"at_hash":        claims2["at_hash"],
 		"c_hash":         claims2["c_hash"],
@@ -206,7 +208,7 @@ func TestEndpoint(t *testing.T) {
 	}, claims2)
 
 	// validate refresh_token
-	token3 := lo.Must(jwt.ParseSigned(refreshToken))
+	token3 := lo.Must(jwt.ParseSigned(refreshToken, []jose.SignatureAlgorithm{jose.RS256}))
 	header3, _ := lo.Find(token3.Headers, func(h jose.Header) bool {
 		return h.Algorithm == string(jose.RS256)
 	})
@@ -230,7 +232,7 @@ func TestEndpoint(t *testing.T) {
 	}, claims3)
 
 	// validate access_token 2
-	token4 := lo.Must(jwt.ParseSigned(accessToken2))
+	token4 := lo.Must(jwt.ParseSigned(accessToken2, []jose.SignatureAlgorithm{jose.RS256}))
 	header4, _ := lo.Find(token4.Headers, func(h jose.Header) bool {
 		return h.Algorithm == string(jose.RS256)
 	})
@@ -238,17 +240,18 @@ func TestEndpoint(t *testing.T) {
 	claims4 := map[string]any{}
 	lo.Must0(token4.Claims(key4.Key, &claims4))
 	assert.Equal(t, map[string]any{
-		"iss": "https://example.com/",
-		"sub": "subsub",
-		"aud": []any{"https://example.com"},
-		"jti": claims4["jti"],
-		"exp": claims4["exp"],
-		"nbf": claims4["nbf"],
-		"iat": claims4["iat"],
+		"iss":       "https://example.com/",
+		"sub":       "subsub",
+		"aud":       []any{"https://example.com"},
+		"jti":       claims4["jti"],
+		"exp":       claims4["exp"],
+		"nbf":       claims4["nbf"],
+		"iat":       claims4["iat"],
+		"client_id": "default-client",
 	}, claims4)
 
 	// validate refresh_token 2
-	token5 := lo.Must(jwt.ParseSigned(refreshToken2))
+	token5 := lo.Must(jwt.ParseSigned(refreshToken2, []jose.SignatureAlgorithm{jose.RS256}))
 	header5, _ := lo.Find(token5.Headers, func(h jose.Header) bool {
 		return h.Algorithm == string(jose.RS256)
 	})
@@ -348,7 +351,7 @@ func (*userRepo) Sub(ctx context.Context, email, password, _requestID string) (s
 	return "", errors.New("not found")
 }
 
-func (*userRepo) Info(ctx context.Context, sub string, _ []string, ui oidc.UserInfoSetter) error {
+func (*userRepo) Info(ctx context.Context, sub string, _ []string, ui UserInfo) error {
 	if sub == "subsub" {
 		ui.SetEmail("aaa@example.com", true)
 		ui.SetName("aaa")
