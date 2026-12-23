@@ -3,6 +3,7 @@ package mailer
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/sendgrid/sendgrid-go"
 	"github.com/sendgrid/sendgrid-go/helpers/mail"
@@ -37,7 +38,13 @@ func (m *sendgridMailer) SendMail(ctx context.Context, to []Contact, subject, pl
 			return fmt.Errorf("sendgrid: no response")
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return fmt.Errorf("sendgrid: send failed with status %d: %s", res.StatusCode, res.Body)
+			err := fmt.Errorf("sendgrid: send failed with status %d: %s", res.StatusCode, res.Body)
+			// SendGrid's size limit is fixed, so only the message can exceed it.
+			// A 400 can also blame the configured sender.
+			if res.StatusCode == http.StatusRequestEntityTooLarge {
+				return permanent(err)
+			}
+			return err
 		}
 	}
 
