@@ -154,4 +154,5 @@ func TestSendMail_NoRecipients(t *testing.T) {
 	ctx := context.Background()
 	assert.ErrorIs(t, NewSMTP("localhost", "25", "", "from@example.com", "").SendMail(ctx, nil, "s", "p", "h"), errNoRecipients)
 	assert.ErrorIs(t, (&awsMailer{}).SendMail(ctx, nil, "s", "p", "h"), errNoRecipients)
+	assert.True(t, IsPermanent(errNoRecipients))
 }
